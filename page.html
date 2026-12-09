@@ -333,12 +333,12 @@ const DEF = [
     ['Ig', 'Инерция ротора через редуктор', '×10⁻⁴ кг·м²', 0.3, 10, 0.1, 1],
   ]],
   ['Рельеф и камни', [
-    ['roughmm', 'Неровность рельефа (перепад высот)', 'мм', 0, 80, 1, 0, 'бугры 5–40 см длиной; подвеска рокер-боги их отрабатывает'],
-    ['ripmm', 'Ветровая рябь (высота)', 'мм', 0, 12, 0.5, 0, 'как песчаная рябь на Марсе и Земле, шаг ≈ 7 см'],
-    ['rocks', 'Количество камней', 'шт', 0, 20, 1, 0],
-    ['rockH', 'Высота камня', 'мм', 3, 60, 1, 15],
-    ['rockGap', 'Шаг между камнями', 'мм', 60, 600, 10, 200],
-    ['seed', 'Случайная раскладка (seed)', '', 1, 99, 1, 7],
+    ['roughmm', 'Неровность рельефа (перепад высот)', 'мм', 0, 80, 1, 80, 'бугры 5–40 см длиной; подвеска рокер-боги их отрабатывает'],
+    ['ripmm', 'Ветровая рябь (высота)', 'мм', 0, 12, 0.5, 4, 'как песчаная рябь на Марсе и Земле, шаг ≈ 7 см'],
+    ['rocks', 'Количество камней', 'шт', 0, 20, 1, 20],
+    ['rockH', 'Высота камня', 'мм', 3, 60, 1, 21],
+    ['rockGap', 'Шаг между камнями', 'мм', 60, 600, 10, 320],
+    ['seed', 'Случайная раскладка (seed)', '', 1, 99, 1, 67],
   ]],
   ['Физика и время', [
     ['eng', 'Движок: 0 — Rapier (быстрый), 1 — cannon-es (для сравнения)', '', 0, 1, 1, 0, 'cannon-es на неровном грунте в ~9 раз медленнее: симуляция пойдёт медленнее реального времени'],
@@ -351,8 +351,8 @@ const LIVE = new Set(['duty', 'speed']);
 const SOILKEYS = ['mu', 'c0', 'z1mm', 'kss', 's0', 'bkOn', 'bkc', 'bkp', 'bkn', 'bkcoh', 'bkphi', 'bkK', 'bkks'];
 const V = {}; DEF.forEach(([, a]) => a.forEach(p => V[p[0]] = p[6]));
 let planet = 'earth', surf = 'carpet', trapSurf = 'none';
-try { const s = JSON.parse(localStorage.getItem('roverSim5') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
-const save = () => { try { localStorage.setItem('roverSim5', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('roverSim6') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
+const save = () => { try { localStorage.setItem('roverSim6', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
 const bkSI = (b, kScale) => ({ kc: b.kc * 1e3, kp: b.kp * 1e3, n: b.n, c: b.c * 1e3, phi: b.phi, K: b.K / 1000, ks: b.ks, kScale });
 const kScaleOf = v => v.bkSim ? (v.rmm / 1000) / 0.25 : 1;
 const soilOf = (k, v = V) => ({ mu: SOILS[k].mu, c0: SOILS[k].c0, z1: SOILS[k].z1 / 1000, k: SOILS[k].k, s0: SOILS[k].s0, bk: SOILS[k].bk ? bkSI(SOILS[k].bk, kScaleOf(v)) : null });
@@ -404,7 +404,8 @@ function buildRack() {
 function setSoil(k) {
   surf = k; if (!SOILS[k]) return;
   const s = SOILS[k]; V.mu = s.mu; V.c0 = s.c0; V.z1mm = s.z1; V.kss = s.k; V.s0 = s.s0; V.bkOn = s.bk ? 1 : 0;
-  V.roughmm = s.rough || 0; V.ripmm = s.rip || 0; V.rocks = s.rocks || 0;
+  // твёрдые ровные покрытия (кафель, ковёр, лёд, резина) — без рельефа; остальные грунты получают рельеф по умолчанию (80 мм, рябь 4 мм, 20 камней)
+  const flat = !(s.rough > 0); V.roughmm = flat ? 0 : 80; V.ripmm = s.rip > 0 ? 4 : 0; V.rocks = flat ? 0 : 20; V.rockH = 21; V.rockGap = 320; V.seed = 67;
   if (s.bk) { V.bkc = s.bk.kc; V.bkp = s.bk.kp; V.bkn = s.bk.n; V.bkcoh = s.bk.c; V.bkphi = s.bk.phi; V.bkK = s.bk.K; V.bkks = s.bk.ks; }
   syncRack();
 }
