@@ -460,9 +460,13 @@ function createSim(R, P) {
     rods.push(rod);
   }
   }
+  // joint repair list (parent, child, child's anchor in the parent frame): after every step any stretch above 1 mm is pulled back
+  const jointList = [];
+  { const link = (pa, ch) => { const a = pa.translation(), b = ch.translation(); jointList.push({ p: pa, c: ch, o: { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z } }); };
+    for (const A of arms) link(body, A.rk); for (const A of arms) link(A.rk, A.bg); for (const w of wheels) link(w.parent, w.b); }
   const eq = new R.EventQueue(true), wheelByHandle = new Map();
   for (const w of wheels) { w.col.setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS); w.col.setContactForceEventThreshold(0); wheelByHandle.set(w.col.handle, w); }
-  const S = { engine: 'rapier', world, eq, wheelByHandle, body, wheels, arms, rocks, rockH, bar, rods, rodL, lev, P, th, terr, t: 0, x0: null, E: 0, Eel: 0, Q: 0, Erol: 0,
+  const S = { engine: 'rapier', jointList, world, eq, wheelByHandle, body, wheels, arms, rocks, rockH, bar, rods, rodL, lev, P, th, terr, t: 0, x0: null, E: 0, Eel: 0, Q: 0, Erol: 0,
     tel: { t: 0, x: 0, v: 0, w: 0, slip: 0, Pm: 0, Pel: 0, I: 0, tau: 0, pitch: 0, roll: 0, z: 0, c: 0 } };
   // contact forces come from force events (contactPair impulses are not reported for heightfield ground)
   S.stepWorld = () => {
@@ -484,6 +488,15 @@ function createSim(R, P) {
   };
   S.free = () => { world.free(); eq.free(); };
   return S;
+}
+// pull stretched joints back (position projection): impacts on rocks can tear the soft joints apart for a few steps
+function repairJoints(S) {
+  if (!S.jointList) return;
+  for (const j of S.jointList) {
+    const pt = j.p.translation(), w = quatRotZ(j.p.rotation(), j.o), ct = j.c.translation();
+    const ex = pt.x + w.x - ct.x, ey = pt.y + w.y - ct.y, ez = pt.z + w.z - ct.z, d = Math.hypot(ex, ey, ez);
+    const TH = S.P.jTol || 0.0007; if (d > TH) { const k = (S.P.jK || 0.9) * (d - TH) / d; j.c.setTranslation({ x: ct.x + ex * k, y: ct.y + ey * k, z: ct.z + ez * k }, true); }
+  }
 }
 
 function quatRotZ(q, v) { // rotate v by quaternion q
@@ -557,6 +570,7 @@ function stepSim(S, drive = true) {
   }
   const phL = relAngleZ(q, arms[0].rk.rotation()), phR = relAngleZ(q, arms[1].rk.rotation());
   S.stepWorld();                       // engine-specific: Rapier or cannon-es
+  repairJoints(S);
   S.t += P.dt;
   // contact forces, slip and sinkage of every wheel
   let zs = 0, cs = 0, nt = 0;
