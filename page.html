@@ -327,6 +327,9 @@ const DEF = [
     ['Is', 'Пусковой ток одного мотора', 'А', 0.1, 3, 0.05, 0.6],
     ['I0', 'Ток холостого хода мотора', 'А', 0, 0.5, 0.01, 0.05],
     ['Iel', 'Ток электроники (ESP32 и др.)', 'А', 0, 0.5, 0.01, 0.08],
+    ['bat', 'Батарея: 0 — идеальная (U постоянно), 1 — Li-ion с просадкой', '', 0, 1, 1, 1, 'напряжение = ЭДС по заряду − R·I: свежая батарея ~8,4 В, под нагрузкой и к разряду — меньше, ровер медленнее'],
+    ['Rint', 'Внутреннее сопротивление батареи и проводов R', 'Ом', 0, 2, 0.01, 0.15, 'оценка для 2 ячеек 18650 + провода; измерить: R = (U_хх − U_нагр)/I'],
+    ['soc', 'Заряд батареи в начале заезда', '%', 5, 100, 1, 100],
     ['Ig', 'Инерция ротора через редуктор', '×10⁻⁴ кг·м²', 0.3, 10, 0.1, 1],
   ]],
   ['Рельеф и камни', [
@@ -348,8 +351,8 @@ const LIVE = new Set(['duty', 'speed']);
 const SOILKEYS = ['mu', 'c0', 'z1mm', 'kss', 's0', 'bkOn', 'bkc', 'bkp', 'bkn', 'bkcoh', 'bkphi', 'bkK', 'bkks'];
 const V = {}; DEF.forEach(([, a]) => a.forEach(p => V[p[0]] = p[6]));
 let planet = 'earth', surf = 'carpet', trapSurf = 'none';
-try { const s = JSON.parse(localStorage.getItem('roverSim4') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
-const save = () => { try { localStorage.setItem('roverSim4', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('roverSim5') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
+const save = () => { try { localStorage.setItem('roverSim5', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
 const bkSI = (b, kScale) => ({ kc: b.kc * 1e3, kp: b.kp * 1e3, n: b.n, c: b.c * 1e3, phi: b.phi, K: b.K / 1000, ks: b.ks, kScale });
 const kScaleOf = v => v.bkSim ? (v.rmm / 1000) / 0.25 : 1;
 const soilOf = (k, v = V) => ({ mu: SOILS[k].mu, c0: SOILS[k].c0, z1: SOILS[k].z1 / 1000, k: SOILS[k].k, s0: SOILS[k].s0, bk: SOILS[k].bk ? bkSI(SOILS[k].bk, kScaleOf(v)) : null });
@@ -364,7 +367,7 @@ function physP(over = {}) {
     base: (v.baseFmm + v.baseRmm) / 2000, baseF: v.baseFmm / 1000, baseR: v.baseRmm / 1000, rockX: (v.baseFmm / 1000) * 0.244,   // CAD: rocker pivot y = 15, middle axle y = 34,5 mm
     pivH: 0.040 * v.rmm / 27, bogH: 0.040 * v.rmm / 27, lug: v.lugmm / 1000,
     track: v.trackmm / 1000, wheelW: v.wmm / 1000, tauS: v.tauS, rpm: v.rpm,
-    Is: v.Is, I0: v.I0, Iel: v.Iel, U: v.U, duty: v.duty / 100, Ig: v.Ig * 1e-4, acc: v.acc, settle: 0.5,
+    Is: v.Is, I0: v.I0, Iel: v.Iel, U: v.U, bat: !!v.bat, Rint: v.Rint, soc0: v.soc / 100, cap: v.cap, duty: v.duty / 100, Ig: v.Ig * 1e-4, acc: v.acc, settle: 0.5,
     rough: v.roughmm / 1000, ripple: v.ripmm / 1000, engine: v.eng ? 'cannon' : 'rapier',
     rocks: v.rocks, rockH: v.rockH / 1000, rockGap: v.rockGap / 1000, seed: v.seed, goal: v.goal };
 }
@@ -556,17 +559,22 @@ function buildTerrain(S, soilK, sd, ground) {
 function updateTerrain(force) {
   const T = sim && sim.terr; if (!T || T.dirty1 < T.dirty0) return;
   const now = performance.now(); if (!force && now - terrT < 70) return; terrT = now;
-  const nz = T.nz, dref = 0.25 * sim.P.r;
+  const nz = T.nz, NZ = nz + 1, dref = 0.25 * sim.P.r, dx2 = 2 * T.dx;
+  const H = (j, i) => { j = Math.max(0, Math.min(T.nx, j)); i = Math.max(0, Math.min(nz, i)); const k = i + j * NZ; return T.b0[k] - T.def[k]; };
   for (const m of terrMeshes) {
+    // only the columns the wheels touched: positions, colours and normals of that strip, uploaded as a sub-range
     const { j0, j1 } = m.userData, a = Math.max(j0, T.dirty0 - 1), b = Math.min(j1, T.dirty1 + 1); if (b < a) continue;
-    const pos = m.geometry.attributes.position, colA = m.geometry.attributes.color;
+    const g = m.geometry, pos = g.attributes.position, colA = g.attributes.color, nor = g.attributes.normal;
     for (let j = a; j <= b; j++) for (let i = 0; i <= nz; i++) {
-      const v = (j - j0) * (nz + 1) + i, kk = i + j * (nz + 1), d = T.def[kk];
+      const v = (j - j0) * NZ + i, kk = i + j * NZ, d = T.def[kk];
       pos.array[v * 3 + 1] = T.b0[kk] - d;
       const c = d > 0 ? 1 - 0.38 * Math.min(1, d / dref) : 1 + 0.12 * Math.min(1, -d / (0.4 * dref));   // compacted rut darker, loose berm lighter
       colA.array[v * 3] = colA.array[v * 3 + 1] = colA.array[v * 3 + 2] = c;
+      const nx = -(H(j + 1, i) - H(j - 1, i)) / dx2, nzz = -(H(j, i + 1) - H(j, i - 1)) / dx2, l = Math.hypot(nx, 1, nzz);
+      nor.array[v * 3] = nx / l; nor.array[v * 3 + 1] = 1 / l; nor.array[v * 3 + 2] = nzz / l;
     }
-    pos.needsUpdate = true; colA.needsUpdate = true; m.geometry.computeVertexNormals();
+    const st = (a - j0) * NZ * 3, cnt = (b - a + 1) * NZ * 3;
+    for (const at of [pos, colA, nor]) { if (at.clearUpdateRanges) { at.clearUpdateRanges(); at.addUpdateRange(st, cnt); } at.needsUpdate = true; }
   }
   T.dirty0 = Infinity; T.dirty1 = -1;
 }
@@ -786,8 +794,8 @@ function updateHud(T) {
   $('hE').firstChild.nodeValue = T.x > 0.05 ? f(sim.Eel / T.x, 1) : '—';
   $('hZ').firstChild.nodeValue = f(T.z * 1000, 1); $('hZw').className = 'sm' + (T.z > 0.005 ? ' red' : T.z > 0.002 ? ' hot' : '');
   $('hC').firstChild.nodeValue = f(T.c, 2);
-  $('hB').firstChild.nodeValue = f(Math.max(0, 100 - sim.Q / (V.cap * 3.6) * 100), 1);
-  const th = sim.th, so = soilAt(P, sim.body.translation().x), need = P.mass * P.g * (Math.sin(th) + T.c * Math.cos(th)), Ff = so.bk ? sim.wheels.reduce((t, w) => t + (w.touch ? bkH0(so.bk, w.Nf, w.z, P.r, P.wheelW, P.lug || 0) * bkSlipF(so.bk, 1, w.z, P.r) : 0), 0) : so.mu * P.mass * P.g * Math.cos(th), Fm = 6 * P.tauS * P.duty / P.r;
+  $('hB').firstChild.nodeValue = f((T.soc !== undefined ? T.soc : 1) * 100, 0); $('hB').lastChild.textContent = T.V ? '% · ' + f(T.V, 1) + ' В' : '%';
+  const th = sim.th, so = soilAt(P, sim.body.translation().x), need = P.mass * P.g * (Math.sin(th) + T.c * Math.cos(th)), Ff = so.bk ? sim.wheels.reduce((t, w) => t + (w.touch ? bkH0(so.bk, w.Nf, w.z, P.r, P.wheelW, P.lug || 0) * bkSlipF(so.bk, 1, w.z, P.r) : 0), 0) : so.mu * P.mass * P.g * Math.cos(th), Fm = 6 * P.tauS * P.duty * (P.bat && sim.V ? sim.V / P.U : 1) / P.r;
   const avail = Math.min(Ff, Fm), top = Math.max(need, Ff) * 1.15;
   $('gN').textContent = f(need) + ' Н'; $('gF').textContent = f(Ff) + ' Н'; $('gM').textContent = f(Fm) + ' Н';
   const r = (avail - need) / need; $('gR').textContent = (r >= 0 ? '+' : '') + f(r * 100, 0) + ' %'; $('gR').style.color = r >= 0 ? 'var(--ok)' : 'var(--bad)';
@@ -836,7 +844,7 @@ function drawCharts() {
 function updateTheory() {
   const P = physP(), th = P.angle * Math.PI / 180, m = P.mass, g = P.g, Th = THEORY(P), s = P.soil;
   const N = m * g * Math.cos(th) / 6, z = Th.z, al = Math.acos(Math.max(-1, 1 - z / P.r)) * 180 / Math.PI;
-  const Fm = 6 * P.tauS * P.duty / P.r;
+  const Fm = 6 * P.tauS * P.duty * (P.bat && sim && sim.V ? sim.V / P.U : vRatio(P)) / P.r;
   let rows;
   if (Th.bk) {
     const bk = s.bk, need = m * g * Math.sin(th) + 6 * Th.Rc;
@@ -883,16 +891,26 @@ function updatePlanetCard() {
 }
 
 // ======================= MAIN LOOP =======================
-let lastT = performance.now(), uiT = 0;
+let lastT = performance.now(), uiT = 0, simRate = 1, frameMs = 16, slowF = 0, quality = 2;
+// physics gets at most PHYS_MS of every frame; if the computer cannot keep up, model time runs slower
+// than wall time (shown next to the clock) instead of the page freezing
+const PHYS_MS = 12;
 function frame(now) {
   const dtw = Math.min(0.1, (now - lastT) / 1000); lastT = now; let simDt = 0;
+  frameMs += (dtw * 1000 - frameMs) * 0.05;
   if (sim && running) {
-    acc += dtw * V.speed; let n = 0; const P = sim.P;
-    while (acc >= P.dt && n < 60 && running) { stepSim(sim, sim.t >= P.settle); acc -= P.dt; n++; simDt += P.dt; judge(sim.tel); }
-    if (n >= 60) acc = 0;
+    acc += dtw * V.speed; let n = 0; const P = sim.P, t0 = performance.now();
+    while (acc >= P.dt && running) { stepSim(sim, sim.t >= P.settle); acc -= P.dt; n++; simDt += P.dt; judge(sim.tel); if (performance.now() - t0 > PHYS_MS) break; }
+    if (acc > 4 * P.dt) acc = 0;                      // behind: drop the backlog (slow motion) rather than snowball
+    if (dtw > 0) simRate += (Math.min(1.5, simDt / (dtw * V.speed)) - simRate) * 0.05;
     if (sim.x0 !== null && (!hist.length || sim.t - P.settle - hist[hist.length - 1][0] > 0.05)) hist.push([sim.t - P.settle, sim.tel.v, sim.tel.slip, sim.tel.I, sim.tel.z]);
-    $('clock').textContent = clockText(sim.t - P.settle);
+    $('clock').textContent = clockText(sim.t - P.settle) + (simRate < 0.9 ? ` · замедлено ×${f(simRate, 1)}` : '');
   }
+  // adaptive render quality: a slow computer gets a lower pixel ratio, then smaller shadows
+  if (frameMs > 30) { if (++slowF > 90 && quality > 0) { slowF = 0; quality--;
+      if (quality === 1) renderer.setPixelRatio(1);
+      else { sun.shadow.mapSize.set(1024, 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } } }
+  else slowF = Math.max(0, slowF - 1);
   if (sim) { sync3D(simDt); placeCamera(false); if (now - uiT > 100) { uiT = now; updateHud(sim.tel); if (running) drawCharts(); } }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

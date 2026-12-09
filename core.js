@@ -28,6 +28,11 @@ function bkH0(bk, W, z, r, b, h) { // Mohr–Coulomb thrust limit of the contact
 function bkSlipF(bk, s, z, r) { const l = Math.max(1e-5, bkLen(z, r)), x = Math.max(1e-6, Math.abs(s)) * l / (bk.K * (bk.kScale || 1)); return 1 - (1 - Math.exp(-x)) / x; }
 // thrust coefficient H/W at slip s (what the wheel can push with, per newton of load)
 function bkMu(bk, W, s, r, b, h, z) { if (z === undefined) z = Math.min(0.7 * r, bkSink(bk, W, r, b) * (1 + (bk.ks || 0) * Math.max(0, s))); return W > 1e-4 ? bkH0(bk, W, z, r, b, h) * bkSlipF(bk, s, z, r) / W : 0; }
+// Li-ion cell open-circuit voltage vs state of charge (typical NMC/NCA 18650 curve; an assumption, not a measurement)
+const OCV_CELL = [[0, 3.0], [0.05, 3.45], [0.1, 3.55], [0.2, 3.62], [0.3, 3.68], [0.4, 3.73], [0.5, 3.78], [0.6, 3.84], [0.7, 3.91], [0.8, 3.98], [0.9, 4.07], [1, 4.18]];
+function batSOC(P, S) { return Math.max(0, (P.soc0 === undefined ? 1 : P.soc0) - (S.Q || 0) / ((P.cap || 2000) * 3.6)); }
+function batOCV(P, S) { const q = batSOC(P, S), n = Math.max(1, Math.round(P.U / 3.7)); let i = 1; while (i < OCV_CELL.length - 1 && OCV_CELL[i][0] < q) i++;
+  const [a, va] = OCV_CELL[i - 1], [b, vb] = OCV_CELL[i]; return n * (va + (vb - va) * Math.max(0, Math.min(1, (q - a) / (b - a)))); }
 function sinkC(soil, z, r) { const a = Math.acos(Math.max(-1, 1 - Math.min(z, 0.7 * r) / r)); return soil.c0 + Math.tan(a / 2); }
 
 // ---- Terrain: uneven base relief (value noise + ripples) and a deformation grid (ruts and berms) ----
@@ -83,7 +88,27 @@ function makeTerrain(P) {
         else if (berm > 0) { const v = -berm * depth * (1 - (dz - wb) / bw); if (v < T.def[k] && T.def[k] <= 0) { T.def[k] = v; any = true; } }
       }
     }
+    if (any) { T.dirty0 = Math.min(T.dirty0, j0); T.dirty1 = Math.max(T.dirty1, j1); T.sl0 = Math.min(T.sl0, j0); T.sl1 = Math.max(T.sl1, j1); }
+  };
+  // granular slumping: loose soil cannot stand steeper than its angle of repose (≈ φ), so rut walls and berms
+  // slide down; mass is conserved (soil moves from the higher cell to the lower one). Works on the deformation only.
+  T.sl0 = Infinity; T.sl1 = -1;
+  T.slump = (tanRep, passes = 2) => {
+    if (T.sl1 < T.sl0) return;
+    const j0 = Math.max(0, T.sl0 - 2), j1 = Math.min(nx, T.sl1 + 2), d = T.def, lim = tanRep * dx, NZ = nz + 1;
+    let any = false;
+    for (let p = 0; p < passes; p++) for (let j = j0; j <= j1; j++) for (let i = 0; i <= nz; i++) {
+      const k = i + j * NZ;
+      for (const kk of [i < nz ? k + 1 : -1, j < j1 ? k + NZ : -1]) {
+        if (kk < 0) continue;
+        const diff = d[kk] - d[k];                 // > 0: cell kk is lower (deeper rut) than cell k
+        if (Math.abs(diff) <= lim) continue;
+        const m = 0.25 * (Math.abs(diff) - lim) * Math.sign(diff);
+        d[k] += m; d[kk] -= m; any = true;
+      }
+    }
     if (any) { T.dirty0 = Math.min(T.dirty0, j0); T.dirty1 = Math.max(T.dirty1, j1); }
+    T.sl0 = Infinity; T.sl1 = -1;
   };
   return T;
 }
@@ -94,7 +119,9 @@ function createSim(R, P) {
   const g = P.g;
   P.soil = P.soil || SOIL_DEFAULT;
   const world = new R.World({ x: -g * Math.sin(th), y: -g * Math.cos(th), z: 0 });
-  world.timestep = P.dt;
+  // substeps: the solver runs at ≥ 480 Hz inside every physics step, so the suspension joints and contacts converge (stretch < 2 mm)
+  const SUB = Math.max(1, Math.round(P.sub || Math.max(2, Math.ceil(P.dt * 480 - 1e-9))));
+  world.timestep = P.dt / SUB;
   world.numSolverIterations = P.iters;
   if (P.pgs) world.numInternalPgsIterations = P.pgs;
   world.lengthUnit = P.lenUnit || 0.01;  // small rover (cm scale): tight contact/joint tolerances; 0.05 let the suspension joints stretch on rough ground
@@ -136,7 +163,7 @@ function createSim(R, P) {
   const y0 = 0.002;
   const dyn = (x, y, z, Iz) => {
     const d = R.RigidBodyDesc.dynamic().setTranslation(x, y + y0, z).setCanSleep(false).setLinearDamping(0).setAngularDamping(0);
-    if (Iz) d.setAdditionalMassProperties(0, { x: 0, y: 0, z: 0 }, { x: Iz * 0.5, y: Iz * 0.5, z: Iz }, { x: 0, y: 0, z: 0, w: 1 });
+    if (Iz) d.setAdditionalMassProperties(0, { x: 0, y: 0, z: 0 }, { x: Iz * (P.IgAx || 0), y: Iz * (P.IgAx || 0), z: Iz }, { x: 0, y: 0, z: 0, w: 1 });
     return world.createRigidBody(d);
   };
 
@@ -149,7 +176,9 @@ function createSim(R, P) {
   const names = ['ЛП', 'ЛС', 'ЛЗ', 'ПП', 'ПС', 'ПЗ'];
 
   function wheelAt(parent, pPos, x, y, z) {
-    const w = dyn(x, y, z, P.Ig); // + reflected inertia of motor rotor through the gearbox
+    // + reflected inertia of the motor rotor through the gearbox — about the axle ONLY: on all three axes it made the wheel
+    //   ~10× harder to swing than the bogie holding it, and the joints tore apart on rocks
+    const w = dyn(x, y, z, P.Ig);
     const col = world.createCollider((P.wheelShape === 'cyl' ? R.ColliderDesc.cylinder(ww / 2, r) : R.ColliderDesc.roundCylinder(ww / 2 - WBR, r - WBR, WBR)).setRotation(qWheel).setMass(mW)
       .setFriction(1).setFrictionCombineRule(MUL).setCollisionGroups(ROVER), w);
     const jd = R.JointData.revolute({ x: x - pPos.x, y: y - pPos.y, z: z - pPos.z }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
@@ -178,17 +207,18 @@ function createSim(R, P) {
   // differential bar (as on Curiosity / Perseverance): a see-saw beam on top of the body turning about
   // the fore-aft X axis; vertical rods link its ends to forward levers on the rockers
   const NC = 0x00040000, lev = 0.03, hb = pivY + 0.045, rodL = hb - pivY, bx = (P.rockX !== undefined ? P.rockX : 0.015) + lev;
-  const bar = dyn(bx, hb, 0);
-  world.createCollider(R.ColliderDesc.cuboid(0.004, 0.003, tr).setMass(0.006).setCollisionGroups(NC), bar);
+  const bar = P.diff === false ? null : dyn(bx, hb, 0), rods = [];
+  if (bar) {
+  world.createCollider(R.ColliderDesc.cuboid(0.004, 0.003, tr).setMass(P.mBar || 0.006).setCollisionGroups(NC), bar);
   world.createImpulseJoint(R.JointData.revolute({ x: bx - bX, y: hb - (pivY + 0.01), z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }), body, bar, true);
-  const rods = [];
   for (const A of arms) {
     const z = A.side * tr;
     const rod = dyn(bx, pivY + rodL / 2, z);
-    world.createCollider(R.ColliderDesc.cuboid(0.002, rodL / 2, 0.002).setMass(0.002).setCollisionGroups(NC), rod);
+    world.createCollider(R.ColliderDesc.cuboid(0.002, rodL / 2, 0.002).setMass(P.mRod || 0.002).setCollisionGroups(NC), rod);
     world.createImpulseJoint(R.JointData.spherical({ x: 0, y: 0, z: z }, { x: 0, y: rodL / 2, z: 0 }), bar, rod, true);
     world.createImpulseJoint(R.JointData.spherical({ x: lev, y: 0, z: 0 }, { x: 0, y: -rodL / 2, z: 0 }), A.rk, rod, true);
     rods.push(rod);
+  }
   }
   const eq = new R.EventQueue(true), wheelByHandle = new Map();
   for (const w of wheels) { w.col.setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS); w.col.setContactForceEventThreshold(0); wheelByHandle.set(w.col.handle, w); }
@@ -197,8 +227,10 @@ function createSim(R, P) {
   // contact forces come from force events (contactPair impulses are not reported for heightfield ground)
   S.stepWorld = () => {
     for (const w of wheels) { w._fx = 0; w._fy = 0; w._fz = 0; }
-    world.step(eq);
-    eq.drainContactForceEvents(e => { const w = wheelByHandle.get(e.collider1()) || wheelByHandle.get(e.collider2()); if (!w) return; const f = e.totalForce(); w._fx += f.x; w._fy += f.y; w._fz += f.z; });
+    for (let k = 0; k < SUB; k++) {
+      world.step(eq);
+      eq.drainContactForceEvents(e => { const w = wheelByHandle.get(e.collider1()) || wheelByHandle.get(e.collider2()); if (!w) return; const f = e.totalForce(); w._fx += f.x / SUB; w._fy += f.y / SUB; w._fz += f.z / SUB; });
+    }
   };
   S.wheelContact = w => {
     let rock = false, nx = 0, ny = 0, nz = 0;
@@ -246,17 +278,30 @@ function stepSim(S, drive = true) {
   const kSteer = P.steer === false ? 0 : 1.5, dSide = side => Math.max(0, Math.min(1, d * (1 + side * kSteer * e)));
   S.yaw = yaw;
   let Pm = 0, wsum = 0, tsum = 0, Isum = 0, Prol = 0;
+  // DC gear motor + battery. Per motor: x = d·V/U − ω/ω0 (V — battery voltage under load, U — nominal),
+  //   τ = τs·x,  I = I0 + (Is − I0)·max(0, x)   (linear DC-motor curves, back-EMF ∝ ω).
+  // Battery (Li-ion, cells in series): V = OCV(SOC) − R·I_total, solved together with the motor currents.
+  for (const w of wheels) { const ww = w.b.angvel(), wp = w.parent.angvel();
+    w.wr = -((ww.x - wp.x) * ax.x + (ww.y - wp.y) * ax.y + (ww.z - wp.z) * ax.z); } // forward = +
+  let V = P.U;
+  if (P.bat) {
+    const ocv = batOCV(P, S), Iel = P.Iel || 0;
+    for (let it = 0; it < 6; it++) {
+      let I = Iel; if (drive) for (const w of wheels) { const ds = dSide(w.side); I += (ds > 0 ? P.I0 * ds : 0) + (P.Is - P.I0) * Math.max(0, Math.min(1, ds * V / P.U - w.wr / w0)); }
+      V += (Math.max(0.3 * ocv, ocv - P.Rint * I) - V) * 0.7;
+    }
+  }
+  S.V = V;
   for (const w of wheels) {
-    const ww = w.b.angvel(), wp = w.parent.angvel();
-    const wr = -((ww.x - wp.x) * ax.x + (ww.y - wp.y) * ax.y + (ww.z - wp.z) * ax.z); // forward = +
-    let tau = dSide(w.side) * ts - (ts / w0) * wr;
+    const wr = w.wr, ds = dSide(w.side);
+    let tau = ts * (ds * V / P.U - wr / w0);
     if (!drive) tau = -Math.min(0.02, 0.4 * P.Ig / P.dt) * wr; // motor off: gearbox holds the wheel (gain kept below the explicit stability limit)
     tau = Math.max(-ts, Math.min(ts, tau));
     w.b.addTorque({ x: -ax.x * tau, y: -ax.y * tau, z: -ax.z * tau }, true);
     w.parent.addTorque({ x: ax.x * tau, y: ax.y * tau, z: ax.z * tau }, true);
-    w.wr = wr; w.tau = tau;
+    w.tau = tau;
     Pm += tau * wr; wsum += wr; tsum += tau;
-    if (drive) Isum += P.I0 * d + (P.Is - P.I0) * Math.max(0, tau) / ts;
+    if (drive) Isum += P.I0 * ds + (P.Is - P.I0) * Math.max(0, Math.min(1, ds * V / P.U - wr / w0));
     // rolling resistance of this wheel from its load (previous step) and sinkage, against its motion
     const vx = w.b.linvel().x;
     const soil = soilAt(P, w.b.translation().x);
@@ -292,10 +337,11 @@ function stepSim(S, drive = true) {
         : Math.max(0.08, 1 - Math.exp(-w.sf / (soil.s0 || 0.02)));
       w.col.setFriction(w.fac);
     }
-    const zt = rock ? 0 : soil.bk ? Math.min(0.7 * P.r, bkSink(soil.bk, w.Nf, P.r, P.wheelW) * (1 + (soil.bk.ks || 0) * Math.max(0, w.s)))
-      : Math.min(0.7 * P.r, soil.z1 * w.Nf * (1 + soil.k * Math.max(0, w.s)));
+    // static sinkage (load only) settles at once — a standing wheel sinks too; slip-sinkage (digging) needs the rim to turn
+    const zst = rock ? 0 : soil.bk ? Math.min(0.7 * P.r, bkSink(soil.bk, w.Nf, P.r, P.wheelW)) : Math.min(0.7 * P.r, soil.z1 * w.Nf);
+    const zt = rock ? 0 : Math.min(0.7 * P.r, zst * (1 + (soil.bk ? soil.bk.ks || 0 : soil.k) * Math.max(0, w.s)));
     const L = P.r;
-    if (zt > w.z) w.z += (zt - w.z) * Math.min(1, Math.abs(vs) * P.dt / L);   // digging: the rim must turn
+    if (zt > w.z) w.z = Math.max(w.z + (zst - w.z) * Math.min(1, P.dt / 0.03), w.z + (zt - w.z) * Math.min(1, Math.abs(vs) * P.dt / L));
     else w.z += (zt - w.z) * Math.min(1, (Math.abs(w.vx) * P.dt + (rock ? 0.002 : 0)) / L); // back up only on fresh soil
     // the wheel really sinks: its contact radius shrinks by the sinkage, and the soil under it is pressed into a rut
     const tp = w.b.translation(), d = S.terr.defAt(tp.x, tp.z);
@@ -304,15 +350,18 @@ function stepSim(S, drive = true) {
     if (!rock && w.touch && (soil.bk || soil.z1 > 0)) S.terr.carve(tp.x, tp.z, P.r, P.wheelW, zEff, soil.bk ? 0.4 : 0.25);
     zs += w.zEff || 0; cs += w.c; nt++;
   }
+  // the soil around the ruts slides down to its angle of repose (every ~20 ms)
+  if ((S.slT = (S.slT || 0) + P.dt) >= 0.02) { S.slT = 0; const so = P.soil.bk ? P.soil : P.trap && P.trap.soil.bk ? P.trap.soil : P.soil;
+    S.terr.slump(Math.tan((so.bk ? so.bk.phi : 32) * Math.PI / 180)); }
   const p = body.translation(), v = body.linvel();
   if (S.x0 === null && S.t >= P.settle) S.x0 = p.x;
   const wm = wsum / 6;
-  const Imot = Isum, Pel = P.U * (Imot + P.Iel);   // whole rover: motors + electronics (ESP32)
+  const Imot = Isum, Pel = V * (Imot + P.Iel);   // whole rover: motors + electronics (ESP32), at the battery terminals
   if (S.x0 !== null) { S.E += Math.max(0, Pm) * P.dt; S.Eel += Pel * P.dt; S.Q += (Imot + P.Iel) * P.dt; S.Erol += Math.max(0, Prol) * P.dt; }
   const T = S.tel;
   T.t = S.t; T.x = S.x0 === null ? 0 : p.x - S.x0; T.v = v.x; T.w = wm;
   T.slip = wm * P.r > 0.005 ? Math.max(-1, Math.min(1, 1 - v.x / (wm * P.r))) : 0;
-  T.Pm = Pm; T.Pel = Pel; T.I = Imot + P.Iel; T.tau = tsum / 6; T.duty = d;
+  T.Pm = Pm; T.Pel = Pel; T.V = V; T.soc = batSOC(P, S); T.I = Imot + P.Iel; T.tau = tsum / 6; T.duty = d;
   T.rockL = phL * 180 / Math.PI; T.rockR = phR * 180 / Math.PI;
   T.pitch = Math.asin(Math.max(-1, Math.min(1, quatRotZ(q, { x: 1, y: 0, z: 0 }).y))) * 180 / Math.PI;
   T.roll = Math.asin(Math.max(-1, Math.min(1, quatRotZ(q, { x: 0, y: 0, z: 1 }).y))) * 180 / Math.PI;
@@ -340,6 +389,8 @@ function runTrial(R, P, seconds) {
   S.free();
   return out;
 }
+// battery voltage at near-stall (slow climb) relative to the nominal U: OCV at the start charge minus the sag R·I
+function vRatio(P) { if (!P.bat) return 1; const ocv = batOCV(P, { Q: 0 }), I = (P.Iel || 0) + 6 * P.Is * P.duty; return Math.max(0.3 * ocv, ocv - P.Rint * I) / P.U; }
 // Theory for a quasi-static climb: per-wheel load N = m g cosθ / 6, static sinkage, c_eff = c0 + tg(α/2)
 const THEORY = (P, soil = P.soil || SOIL_DEFAULT) => {
   if (soil.bk) { // Bekker–Wong: quasi-static climb, W = m g cosθ / 6 per wheel
@@ -349,7 +400,7 @@ const THEORY = (P, soil = P.soil || SOIL_DEFAULT) => {
     const solve = f => { if (f(0) <= 0) return 0; let lo = 0, hi = Math.PI / 2 - 1e-6; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; f(m) > 0 ? lo = m : hi = m; } return lo * 180 / Math.PI; };
     const tr = solve(t => 6 * (Hs(t, 1) - Rc(t)) - P.mass * P.g * Math.sin(t));        // thrust at full slip (upper bound)
     const tr30 = solve(t => 6 * (Hs(t, 0.3) - Rc(t)) - P.mass * P.g * Math.sin(t));    // with 30 % slip
-    const Fm = 6 * P.tauS * P.duty / P.r;
+    const Fm = 6 * P.tauS * P.duty * vRatio(P) / P.r;
     const mot = solve(t => Fm - P.mass * P.g * Math.sin(t) - 6 * Rc(t));
     const t0 = P.angle * Math.PI / 180, W0 = Wt(t0);
     return { bk: true, traction: tr30, traction30: tr30, tractionFull: tr, torque: mot >= 89.9 ? 90 : mot, limit: Math.min(tr30, mot), c: W0 > 0 ? Rc(t0) / W0 : 0, z: zt(t0),
@@ -358,9 +409,9 @@ const THEORY = (P, soil = P.soil || SOIL_DEFAULT) => {
   const ceff = th => sinkC(soil, soil.z1 * P.mass * P.g * Math.cos(th) / 6, P.r);
   const solve = f => { if (f(0) <= 0) return 0; let lo = 0, hi = Math.PI / 2 - 1e-6; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; f(m) > 0 ? lo = m : hi = m; } return lo * 180 / Math.PI; };
   const tr = solve(t => soil.mu * Math.cos(t) - Math.sin(t) - ceff(t) * Math.cos(t));               // tgθ = μ − c
-  const Fm = 6 * P.tauS * P.duty / P.r;
+  const Fm = 6 * P.tauS * P.duty * vRatio(P) / P.r;
   const mot = solve(t => Fm - P.mass * P.g * (Math.sin(t) + ceff(t) * Math.cos(t)));
   const t0 = P.angle * Math.PI / 180;
   return { traction: tr, torque: mot >= 89.9 ? 90 : mot, limit: Math.min(tr, mot), c: ceff(t0), z: Math.min(0.7 * P.r, soil.z1 * P.mass * P.g * Math.cos(t0) / 6) };
 };
-if (typeof module !== 'undefined') module.exports = { createSim, stepSim, runTrial, THEORY, sinkC, soilAt, bkMu, bkSink, bkH0, bkSlipF, bkRc, makeTerrain, quatRotZ, relAngleZ, setCannonFactory: f => { createSimCannon = f; } };
+if (typeof module !== 'undefined') module.exports = { batOCV, batSOC, createSim, stepSim, runTrial, THEORY, sinkC, soilAt, bkMu, bkSink, bkH0, bkSlipF, bkRc, makeTerrain, quatRotZ, relAngleZ, setCannonFactory: f => { createSimCannon = f; } };

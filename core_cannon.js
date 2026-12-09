@@ -87,7 +87,7 @@ function createSimCannonImpl(C, P) {
     const wb = new C.Body({ mass: mW, position: new C.Vec3(x, y + y0, z), collisionFilterGroup: G_WHEEL, collisionFilterMask: G_GROUND, linearDamping: 0, angularDamping: 0 });
     const mat = new C.Material('wheel'); wb.material = mat;
     const shape = new C.Cylinder(r, r, ww, 32); wb.addShape(shape, new C.Vec3(), qY2Z);
-    const Ia = mW * r * r / 2 + P.Ig, It = mW * (3 * r * r + ww * ww) / 12 + P.Ig * 0.5;
+    const Ia = mW * r * r / 2 + P.Ig, It = mW * (3 * r * r + ww * ww) / 12;   // gearbox inertia about the axle only (as in core.js)
     wb.inertia.set(It, It, Ia); wb.invInertia.set(1 / It, 1 / It, 1 / Ia); wb.updateInertiaWorld(true);
     world.addBody(wb);
     hinge(wb, wb.position, parentC, wb.position, Z);
