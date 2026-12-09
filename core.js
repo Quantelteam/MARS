@@ -30,6 +30,65 @@ function bkSlipF(bk, s, z, r) { const l = Math.max(1e-5, bkLen(z, r)), x = Math.
 function bkMu(bk, W, s, r, b, h, z) { if (z === undefined) z = Math.min(0.7 * r, bkSink(bk, W, r, b) * (1 + (bk.ks || 0) * Math.max(0, s))); return W > 1e-4 ? bkH0(bk, W, z, r, b, h) * bkSlipF(bk, s, z, r) / W : 0; }
 function sinkC(soil, z, r) { const a = Math.acos(Math.max(-1, 1 - Math.min(z, 0.7 * r) / r)); return soil.c0 + Math.tan(a / 2); }
 
+// ---- Terrain: uneven base relief (value noise + ripples) and a deformation grid (ruts and berms) ----
+// Coordinates are in the slope frame: x uphill, y normal to the mean slope, z across.
+// base(x,z) is fixed relief; def[i,j] > 0 is soil pushed down by the wheels (rut), < 0 is soil pushed up (berm).
+function hash2(i, j, seed) { let h = (i * 374761393 + j * 668265263 + seed * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
+function vnoise(x, z, seed) {
+  const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hash2(i, j, seed), b = hash2(i + 1, j, seed), c = hash2(i, j + 1, seed), d = hash2(i + 1, j + 1, seed);
+  return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 2 - 1;
+}
+const smooth01 = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function makeTerrain(P) {
+  const X0 = -0.6, X1 = Math.max(1.5, P.goal || 1.5) + 0.8, Z0 = -0.32, Z1 = 0.32, dx = 0.005;
+  const nx = Math.ceil((X1 - X0) / dx), nz = Math.ceil((Z1 - Z0) / dx);
+  const A = P.rough || 0, Ar = P.ripple || 0, seed = (P.seed || 7) * 13 + 5;
+  const rocks = []; { let sd = P.seed || 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < (P.rocks || 0); i++) { const x = 0.35 + i * (P.rockGap || 0.2) + rnd() * 0.08, z = (rnd() - 0.5) * 0.18, h = (P.rockH || 0.015) * (0.6 + 0.4 * rnd()); rocks.push({ x, z, h, R: 1.5 * h }); } }
+  const rockAt = (x, z) => { let y = 0; for (const k of rocks) { const d = Math.hypot(x - k.x, z - k.z); if (d < k.R) { const c = Math.cos(Math.PI / 2 * d / k.R); y = Math.max(y, k.h * c * c); } } return y; };
+  const win = (x, z) => smooth01(X0, X0 + 0.25, x) * (1 - smooth01(X1 - 0.25, X1, x)) * (1 - smooth01(0.22, 0.30, Math.abs(z)))
+    * smooth01(0.12, 0.45, Math.abs(x));                                   // flat pad where the rover starts
+  const relief = (x, z) => {
+    if (x <= X0 || x >= X1 || Math.abs(z) >= 0.30 || (A <= 0 && Ar <= 0)) return 0;
+    const w = win(x, z); if (w <= 0) return 0;
+    const n = 0.40 * vnoise(x / 0.40, z / 0.40, seed) + 0.45 * vnoise(x / 0.12, z / 0.12, seed + 1) + 0.15 * vnoise(x / 0.04, z / 0.04, seed + 2);
+    const rip = Ar > 0 ? Math.sin(2 * Math.PI * (x / 0.07 + 0.6 * vnoise(x / 0.3, z / 0.3, seed + 3))) * 0.5 * Ar : 0;
+    return w * (0.9 * A * n + rip);          // 0,9·A·n: peak-to-peak of the relief ≈ A
+  };
+  const base = rocks.length ? (x, z) => relief(x, z) + rockAt(x, z) : relief;
+  const T = { X0, X1, Z0, Z1, dx, nx, nz, base, relief, rocks, onRock: (x, z) => rocks.some(k => Math.hypot(x - k.x, z - k.z) < 0.8 * k.R), def: new Float32Array((nx + 1) * (nz + 1)), b0: null, dirty0: Infinity, dirty1: -1 };
+  T.b0 = new Float32Array((nx + 1) * (nz + 1));
+  for (let j = 0; j <= nx; j++) for (let i = 0; i <= nz; i++) T.b0[i + j * (nz + 1)] = base(X0 + j * dx, Z0 + i * dx);
+  T.idx = (x, z) => [Math.round((x - X0) / dx), Math.round((z - Z0) / dx)];
+  T.defAt = (x, z) => { // bilinear rut depth
+    const fx = (x - X0) / dx, fz = (z - Z0) / dx, j = Math.floor(fx), i = Math.floor(fz);
+    if (j < 0 || i < 0 || j >= nx || i >= nz) return 0;
+    const u = fx - j, v = fz - i, k = i + j * (nz + 1), d = T.def;
+    return (d[k] * (1 - u) + d[k + nz + 1] * u) * (1 - v) + (d[k + 1] * (1 - u) + d[k + nz + 2] * u) * v;
+  };
+  T.h = (x, z) => base(x, z) - T.defAt(x, z);
+  // press a rigid wheel (radius r, width b) whose lowest point is zEff below the base surface into the soil
+  T.carve = (x, z, r, b, zEff, berm) => {
+    if (zEff <= 1e-5) return;
+    const l = Math.sqrt(Math.max(0, r * r - (r - zEff) * (r - zEff))), j0 = Math.max(0, Math.floor((x - l - X0) / dx)), j1 = Math.min(nx, Math.ceil((x + l - X0) / dx));
+    const wb = b / 2, bw = 0.006, i0 = Math.max(0, Math.floor((z - wb - bw - Z0) / dx)), i1 = Math.min(nz, Math.ceil((z + wb + bw - Z0) / dx));
+    let any = false;
+    for (let j = j0; j <= j1; j++) {
+      const ddx = X0 + j * dx - x, lift = r - Math.sqrt(Math.max(0, r * r - ddx * ddx)), depth = zEff - lift;
+      if (depth <= 0) continue;
+      for (let i = i0; i <= i1; i++) {
+        const dz = Math.abs(Z0 + i * dx - z), k = i + j * (nz + 1);
+        if (dz <= wb) { if (depth > T.def[k]) { T.def[k] = depth; any = true; } }
+        else if (berm > 0) { const v = -berm * depth * (1 - (dz - wb) / bw); if (v < T.def[k] && T.def[k] <= 0) { T.def[k] = v; any = true; } }
+      }
+    }
+    if (any) { T.dirty0 = Math.min(T.dirty0, j0); T.dirty1 = Math.max(T.dirty1, j1); }
+  };
+  return T;
+}
+
+const WBR = 0.003;   // rounded tyre edge (3 mm): robust contact with the heightfield relief
 function createSim(R, P) {
   const th = P.angle * Math.PI / 180;
   const g = P.g;
@@ -45,17 +104,27 @@ function createSim(R, P) {
   // ground: slabs with the friction of their soil (wheel friction = 1, rule = multiply)
   const gb = world.createRigidBody(R.RigidBodyDesc.fixed());
   const segs = P.trap ? [[-12, P.trap.x1, P.soil], [P.trap.x1, P.trap.x2, P.trap.soil], [P.trap.x2, 28, P.soil]] : [[-12, 28, P.soil]];
-  for (const [a, b, s] of segs) world.createCollider(R.ColliderDesc.cuboid((b - a) / 2, 0.05, 2).setTranslation((a + b) / 2, -0.05, 0)
-    .setFriction(s.bk ? 1 : s.mu).setFrictionCombineRule(MUL).setCollisionGroups(groundGroups), gb);
-  const rocks = [], rockH = new Set();
-  let seed = P.seed || 7;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < P.rocks; i++) {
-    const x = 0.35 + i * (P.rockGap) + rnd() * 0.08, z = (rnd() - 0.5) * 0.18, h = P.rockH * (0.6 + 0.4 * rnd());
-    const c = world.createCollider(R.ColliderDesc.ball(h).setTranslation(x, 0, z).setFriction(0.8)
-      .setFrictionCombineRule(MUL).setCollisionGroups(groundGroups), gb);
-    rocks.push({ x, z, h }); rockH.add(c.handle);
-  }
+  const terr = makeTerrain(P);
+  // flat slabs outside the relief region, heightfields (1 cm cells, base relief) inside it — one per soil segment
+  const mkGround = (a, b, s) => {
+    const fr = s.bk ? 1 : s.mu;
+    const flat = (u, v) => { if (v - u > 1e-6) world.createCollider(R.ColliderDesc.cuboid((v - u) / 2, 0.05, 2).setTranslation((u + v) / 2, -0.05, 0)
+      .setFriction(fr).setFrictionCombineRule(MUL).setCollisionGroups(groundGroups), gb); };
+    const u = Math.max(a, terr.X0), v = Math.min(b, terr.X1);
+    if (v <= u) { flat(a, b); return; }
+    flat(a, u); flat(v, b);
+    // flat ground beside the relief strip (|z| > Z1): base relief fades to 0 there, so the seam is smooth
+    for (const sz of [-1, 1]) world.createCollider(R.ColliderDesc.cuboid((v - u) / 2, 0.05, 1).setTranslation((u + v) / 2, -0.05, sz * (terr.Z1 + 1))
+      .setFriction(fr).setFrictionCombineRule(MUL).setCollisionGroups(groundGroups), gb);
+    if (Math.max(Math.abs(P.rough || 0), Math.abs(P.ripple || 0)) <= 0 && !terr.rocks.length) { flat(u, v); return; }
+    world.createCollider(R.ColliderDesc.cuboid((v - u) / 2, 0.05, 2).setTranslation((u + v) / 2, -0.12, 0).setCollisionGroups(groundGroups), gb); // safety floor
+    const c = 0.01, nc = Math.max(1, Math.ceil((v - u) / c)), nr = Math.ceil((terr.Z1 - terr.Z0) / c), H = new Float32Array((nr + 1) * (nc + 1));
+    for (let j = 0; j <= nc; j++) for (let i = 0; i <= nr; i++) H[i + j * (nr + 1)] = terr.base(u + (v - u) * j / nc, terr.Z0 + (terr.Z1 - terr.Z0) * i / nr);
+    world.createCollider(R.ColliderDesc.heightfield(nr, nc, H, { x: v - u, y: 1, z: terr.Z1 - terr.Z0 }).setTranslation((u + v) / 2, 0, (terr.Z0 + terr.Z1) / 2)
+      .setFriction(fr).setFrictionCombineRule(MUL).setCollisionGroups(groundGroups), gb);
+  };
+  for (const [a, b, s] of segs) mkGround(a, b, s);
+  const rocks = terr.rocks, rockH = new Set();   // rocks are domes built into the relief (stable contact on low g)
 
   // geometry (m)
   const r = P.r, tr = P.track / 2, ww = P.wheelW;
@@ -77,13 +146,14 @@ function createSim(R, P) {
   const wheels = [], arms = [];
   const qWheel = { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }; // cylinder axis Y -> Z
   const names = ['ЛП', 'ЛС', 'ЛЗ', 'ПП', 'ПС', 'ПЗ'];
+
   function wheelAt(parent, pPos, x, y, z) {
     const w = dyn(x, y, z, P.Ig); // + reflected inertia of motor rotor through the gearbox
-    const col = world.createCollider(R.ColliderDesc.cylinder(ww / 2, r).setRotation(qWheel).setMass(mW)
+    const col = world.createCollider((P.wheelShape === 'cyl' ? R.ColliderDesc.cylinder(ww / 2, r) : R.ColliderDesc.roundCylinder(ww / 2 - WBR, r - WBR, WBR)).setRotation(qWheel).setMass(mW)
       .setFriction(1).setFrictionCombineRule(MUL).setCollisionGroups(ROVER), w);
     const jd = R.JointData.revolute({ x: x - pPos.x, y: y - pPos.y, z: z - pPos.z }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
     world.createImpulseJoint(jd, parent, w, true);
-    wheels.push({ b: w, col, parent, name: names[wheels.length], N: 0, Nf: 0, F: 0, Ff: 0, sf: 0, fac: 1, z: 0, s: 0, vx: 0, wr: 0, tau: 0, rock: false, c: 0, touch: false });
+    wheels.push({ b: w, col, parent, side: z < 0 ? -1 : 1, name: names[wheels.length], N: 0, Nf: 0, F: 0, Ff: 0, sf: 0, fac: 1, z: 0, s: 0, vx: 0, wr: 0, tau: 0, rock: false, c: 0, touch: false });
   }
   for (const side of [-1, 1]) {
     const z = side * tr;
@@ -119,7 +189,9 @@ function createSim(R, P) {
     world.createImpulseJoint(R.JointData.spherical({ x: lev, y: 0, z: 0 }, { x: 0, y: -rodL / 2, z: 0 }), A.rk, rod, true);
     rods.push(rod);
   }
-  const S = { world, body, wheels, arms, rocks, rockH, bar, rods, rodL, lev, P, th, t: 0, x0: null, E: 0, Eel: 0, Q: 0, Erol: 0,
+  const eq = new R.EventQueue(true), wheelByHandle = new Map();
+  for (const w of wheels) { w.col.setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS); w.col.setContactForceEventThreshold(0); wheelByHandle.set(w.col.handle, w); }
+  const S = { world, eq, wheelByHandle, body, wheels, arms, rocks, rockH, bar, rods, rodL, lev, P, th, terr, t: 0, x0: null, E: 0, Eel: 0, Q: 0, Erol: 0,
     tel: { t: 0, x: 0, v: 0, w: 0, slip: 0, Pm: 0, Pel: 0, I: 0, tau: 0, pitch: 0, roll: 0, z: 0, c: 0 } };
   return S;
 }
@@ -148,11 +220,18 @@ function stepSim(S, drive = true) {
   const w0 = P.rpm * Math.PI / 30, ts = P.tauS, v0 = w0 * P.r;
   if (drive && S.tDrive === undefined) S.tDrive = S.t;
   const d = drive ? Math.min(P.duty, P.acc * (S.t - S.tDrive) / v0) : 0;
+  // heading hold (skid steering, like an operator keeping the rover straight up the slope):
+  // yaw ψ is the angle of the body's forward axis from +x; the left/right sides get duty d·(1 ∓ k·ψ)
+  const fwd = quatRotZ(q, { x: 1, y: 0, z: 0 }), yaw = Math.atan2(fwd.z, fwd.x);
+  // the operator also steers back to the centre line: wanted heading ψ* = −kz·z (limited to ±0,3 rad)
+  const zc = body.translation().z, psiRef = Math.max(-0.3, Math.min(0.3, -3 * zc)), e = yaw - psiRef;
+  const kSteer = P.steer === false ? 0 : 1.5, dSide = side => Math.max(0, Math.min(1, d * (1 + side * kSteer * e)));
+  S.yaw = yaw;
   let Pm = 0, wsum = 0, tsum = 0, Isum = 0, Prol = 0;
   for (const w of wheels) {
     const ww = w.b.angvel(), wp = w.parent.angvel();
     const wr = -((ww.x - wp.x) * ax.x + (ww.y - wp.y) * ax.y + (ww.z - wp.z) * ax.z); // forward = +
-    let tau = d * ts - (ts / w0) * wr;
+    let tau = dSide(w.side) * ts - (ts / w0) * wr;
     if (!drive) tau = -Math.min(0.02, 0.4 * P.Ig / P.dt) * wr; // motor off: gearbox holds the wheel (gain kept below the explicit stability limit)
     tau = Math.max(-ts, Math.min(ts, tau));
     w.b.addTorque({ x: -ax.x * tau, y: -ax.y * tau, z: -ax.z * tau }, true);
@@ -163,7 +242,10 @@ function stepSim(S, drive = true) {
     // rolling resistance of this wheel from its load (previous step) and sinkage, against its motion
     const vx = w.b.linvel().x;
     const soil = soilAt(P, w.b.translation().x);
-    const Frmax = w.rock ? 0.02 * w.Nf : soil.bk ? bkRc(soil.bk, w.z, P.wheelW) : sinkC(soil, w.z, P.r) * w.Nf;
+    // compaction resistance only for soil not yet compacted: a wheel running in an older rut of depth d pays Rc(z) − Rc(d)
+    const tw = w.b.translation(), dOld = S.terr.defAt(tw.x, tw.z);
+    const Frmax = w.rock ? 0.02 * w.Nf : soil.bk ? Math.max(0.15 * bkRc(soil.bk, w.z, P.wheelW), bkRc(soil.bk, w.z, P.wheelW) - bkRc(soil.bk, Math.min(Math.max(0, dOld), w.z), P.wheelW))
+      : sinkC(soil, Math.max(0, w.z - Math.max(0, dOld)), P.r) * w.Nf;
     w.c = w.Nf > 1e-3 ? Frmax / w.Nf : 0;
     // Coulomb-like resistance, clamped so one step never reverses the wheel's motion (stable explicit scheme)
     const Fr = Math.sign(vx) * Math.min(Frmax, (P.mass / 6) * Math.abs(vx) / P.dt);
@@ -171,19 +253,26 @@ function stepSim(S, drive = true) {
     Prol += Fr * vx;
   }
   const phL = relAngleZ(q, arms[0].rk.rotation()), phR = relAngleZ(q, arms[1].rk.rotation());
-  world.step();
+  // contact forces come from force events (contactPair impulses are not reported for heightfield ground)
+  for (const w of wheels) { w._fx = 0; w._fy = 0; w._fz = 0; }
+  world.step(S.eq);
+  S.eq.drainContactForceEvents(e => {
+    const w = S.wheelByHandle.get(e.collider1()) || S.wheelByHandle.get(e.collider2()); if (!w) return;
+    const f = e.totalForce(); w._fx += f.x; w._fy += f.y; w._fz += f.z;
+  });
   S.t += P.dt;
   // contact forces, slip and sinkage of every wheel
   let zs = 0, cs = 0, nt = 0;
   for (const w of wheels) {
-    let ni = 0, tx = 0, ty = 0, rock = false;
+    let rock = false, nx = 0, ny = 0, nz = 0;
     world.contactPairsWith(w.col, other => {
-      world.contactPair(w.col, other, m => {
-        for (let i = 0; i < m.numContacts(); i++) { ni += m.contactImpulse(i); tx += m.contactTangentImpulseX(i); ty += m.contactTangentImpulseY(i); }
-      });
+      world.contactPair(w.col, other, m => { const k = m.numContacts(); if (!k) return; const n = m.normal(), sg = n.y < 0 ? -1 : 1; nx += sg * n.x * k; ny += sg * n.y * k; nz += sg * n.z * k; });
       if (S.rockH.has(other.handle)) rock = true;
     });
-    w.N = ni / P.dt; w.F = Math.hypot(tx, ty) / P.dt; w.rock = rock; w.touch = w.N > 0.01;
+    const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny = nl > 1e-9 && ny ? ny / nl : 1; nz /= nl;
+    const Fn = Math.abs(w._fx * nx + w._fy * ny + w._fz * nz), Fall = Math.hypot(w._fx, w._fy, w._fz);
+    { const tr = w.b.translation(); if (S.terr.rocks.length && S.terr.onRock(tr.x, tr.z)) rock = true; }
+    w.N = Fn; w.F = Math.sqrt(Math.max(0, Fall * Fall - Fn * Fn)); w.rock = rock; w.touch = w.N > 0.01;
     w.Nf += (w.N - w.Nf) * Math.min(1, P.dt / 0.03); w.Ff += (w.F - w.Ff) * Math.min(1, P.dt / 0.03);
     w.vx = w.b.linvel().x;
     const vs = w.wr * P.r;                                    // speed of the wheel rim
@@ -192,7 +281,7 @@ function stepSim(S, drive = true) {
     // slip-dependent traction (Janosi–Hanamoto): wheel friction factor 1 − e^(−s/s0); kept while standing still
     if (Math.abs(vs) > 0.003 || Math.abs(w.vx) > 0.003) {
       w.sf += (Math.abs(w.s) - w.sf) * Math.min(1, P.dt / 0.06);
-      w.fac = rock ? 1 : soil.bk ? Math.max(0.03, bkMu(soil.bk, w.Nf, w.sf, P.r, P.wheelW, P.lug || 0, w.z))
+      w.fac = rock ? 1 : soil.bk ? Math.max(0.03, Math.min(1.2, bkMu(soil.bk, Math.max(w.Nf, 0.25 * P.mass * P.g / 6), w.sf, P.r, P.wheelW, P.lug || 0, w.z)))
         : Math.max(0.08, 1 - Math.exp(-w.sf / (soil.s0 || 0.02)));
       w.col.setFriction(w.fac);
     }
@@ -201,7 +290,12 @@ function stepSim(S, drive = true) {
     const L = P.r;
     if (zt > w.z) w.z += (zt - w.z) * Math.min(1, Math.abs(vs) * P.dt / L);   // digging: the rim must turn
     else w.z += (zt - w.z) * Math.min(1, (Math.abs(w.vx) * P.dt + (rock ? 0.002 : 0)) / L); // back up only on fresh soil
-    zs += w.z; cs += w.c; nt++;
+    // the wheel really sinks: its contact radius shrinks by the sinkage, and the soil under it is pressed into a rut
+    const tp = w.b.translation(), d = S.terr.defAt(tp.x, tp.z);
+    const zEff = rock ? 0 : Math.min(0.7 * P.r, Math.max(w.z, d > 0 ? d : 0));
+    if (Math.abs(zEff - (w.zEff || 0)) > 5e-5) { w.col.setRadius(Math.max(0.3 * P.r, P.r - zEff - (P.wheelShape === 'cyl' ? 0 : WBR))); w.zEff = zEff; }
+    if (!rock && w.touch && (soil.bk || soil.z1 > 0)) S.terr.carve(tp.x, tp.z, P.r, P.wheelW, zEff, soil.bk ? 0.4 : 0.25);
+    zs += w.zEff || 0; cs += w.c; nt++;
   }
   const p = body.translation(), v = body.linvel();
   if (S.x0 === null && S.t >= P.settle) S.x0 = p.x;
@@ -228,13 +322,13 @@ function runTrial(R, P, seconds) {
   for (let i = 0; i < n; i++) {
     T = stepSim(S, S.t >= P.settle);
     if (S.x0 !== null) { slipSum += Math.max(0, T.slip); k++; zMax = Math.max(zMax, T.z); }
-    if (T.x >= P.goal || T.x < -0.1 || Math.abs(T.pitch) > 55) break;
+    if (T.x >= P.goal || T.x < -0.1 || Math.abs(T.pitch) > 55 || Math.abs(T.roll) > 55) break;
   }
   seconds = S.t;
   const ok = T.x >= P.goal;
   const out = { angle: P.angle, ok, dist: T.x, v: T.x / Math.max(1e-6, seconds - P.settle), slip: k ? slipSum / k : 0, slipEnd: T.slip, zMax,
     ePerM: ok ? S.Eel / T.x : NaN, Emech: S.E, Eel: S.Eel, I: S.Q / Math.max(1e-6, seconds - P.settle) };
-  S.world.free();
+  S.world.free(); S.eq.free();
   return out;
 }
 // Theory for a quasi-static climb: per-wheel load N = m g cosθ / 6, static sinkage, c_eff = c0 + tg(α/2)

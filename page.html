@@ -248,7 +248,7 @@ const PLANETS = {
   mars: { n: 'Марс', g: 3.71, soils: ['marsDense', 'marsDrift', 'troy'], def: 'marsDense', trap: 'troy',
     sky: ['#3b2016', '#a5603d', '#e2b58a'], fog: 0xc78a62, sun: [0xffe2c0, 1.8], hemi: [0xffcfa8, 0x3a1a10, 0.7], drag: 0.3, stars: false,
     info: [['Давление у поверхности', '≈ 0,6 кПа (≈0,6 % земного)'], ['Средняя температура', '≈ −60 °C'], ['Сутки (сол)', '≈ 24 ч 40 мин'], ['Атмосфера', 'в основном CO₂']] },
-  moon: { n: 'Луна', g: 1.62, soils: ['moon', 'moonLoose'], def: 'moon', trap: 'moonLoose',
+  moon: { n: 'Луна', rough: 30, rip: 0, rocks: 8, g: 1.62, soils: ['moon', 'moonLoose'], def: 'moon', trap: 'moonLoose',
     sky: ['#000000', '#05050a', '#101018'], fog: 0x000000, sun: [0xffffff, 3.4], hemi: [0x8090a0, 0x101010, 0.18], drag: 0, stars: true,
     info: [['Давление у поверхности', 'практически вакуум'], ['Температура поверхности', 'от −170 до +120 °C'], ['Сутки', '≈ 29,5 земных суток'], ['Атмосфера', 'нет']] },
 };
@@ -260,21 +260,21 @@ const BK_LUNAR = { kc: 1.4, kp: 820, n: 1, c: 0.17, phi: 35, K: 17.8, ks: 1 };
 const BK_SAND = { kc: 0.99, kp: 1528.43, n: 1.1, c: 1.04, phi: 28, K: 15, ks: 1 };
 const SRC_K = ' K в статьях измерен для больших колёс; для колеса Ø54 мм он уменьшен по подобию (см. «Грунт: Беккер–Вонг»).';
 const SOILS = {
-  tile:   { n: 'Кафель', mu: 0.30, c0: 0.03, z1: 0, k: 0, s0: 0.02, col: '#b9c3cc', tex: 'tile', dust: 0, src: 'Допущение (не измерено).' },
-  carpet: { n: 'Ковёр', mu: 0.55, c0: 0.08, z1: 0, k: 0, s0: 0.03, col: '#8a4a3a', tex: 'noise', dust: 0, src: 'Допущение (не измерено).' },
-  grass:  { n: 'Газон искусственный', mu: 0.45, c0: 0.06, z1: 0.8, k: 0.5, s0: 0.05, col: '#4f8a3c', tex: 'grass', dust: 0.15, src: 'Допущение (не измерено).' },
-  sand:   { n: 'Сухой песок', mu: 0.60, c0: 0.03, z1: 3, k: 1.5, s0: 0.10, bk: BK_SAND, col: '#d7b97c', tex: 'sand', dust: 1, src: 'Беккер–Вонг: сухой песок LLL (Wong, «Theory of Ground Vehicles»): n = 1,1, kc = 0,99, kφ = 1528,43, c = 1,04 кПа, φ = 28°; K = 1,5 см (arXiv 2606.06790, табл. 2).' + SRC_K },
-  ice:    { n: 'Лёд', mu: 0.10, c0: 0.02, z1: 0, k: 0, s0: 0.02, col: '#cfe6f2', tex: 'ice', dust: 0, src: 'Допущение (не измерено).' },
-  rubber: { n: 'Резиновый коврик', mu: 0.90, c0: 0.05, z1: 0, k: 0, s0: 0.02, col: '#2f3236', tex: 'noise', dust: 0, src: 'Допущение (не измерено).' },
-  marsDense: { n: 'Марсианский песок M90 (симулянт)', mu: 0.66, c0: 0.03, z1: 2.5, k: 1, s0: 0.08, bk: BK_M90, col: '#b5653a', tex: 'sand', dust: 0.8,
+  tile:   { n: 'Кафель', rough: 0, rip: 0, rocks: 0, mu: 0.30, c0: 0.03, z1: 0, k: 0, s0: 0.02, col: '#b9c3cc', tex: 'tile', dust: 0, src: 'Допущение (не измерено).' },
+  carpet: { n: 'Ковёр', rough: 0, rip: 0, rocks: 0, mu: 0.55, c0: 0.08, z1: 0, k: 0, s0: 0.03, col: '#8a4a3a', tex: 'noise', dust: 0, src: 'Допущение (не измерено).' },
+  grass:  { n: 'Газон искусственный', rough: 8, rip: 0, rocks: 0, mu: 0.45, c0: 0.06, z1: 0.8, k: 0.5, s0: 0.05, col: '#4f8a3c', tex: 'grass', dust: 0.15, src: 'Допущение (не измерено).' },
+  sand:   { n: 'Сухой песок', rough: 25, rip: 4, rocks: 0, mu: 0.60, c0: 0.03, z1: 3, k: 1.5, s0: 0.10, bk: BK_SAND, col: '#d7b97c', tex: 'sand', dust: 1, src: 'Беккер–Вонг: сухой песок LLL (Wong, «Theory of Ground Vehicles»): n = 1,1, kc = 0,99, kφ = 1528,43, c = 1,04 кПа, φ = 28°; K = 1,5 см (arXiv 2606.06790, табл. 2).' + SRC_K },
+  ice:    { n: 'Лёд', rough: 0, rip: 0, rocks: 0, mu: 0.10, c0: 0.02, z1: 0, k: 0, s0: 0.02, col: '#cfe6f2', tex: 'ice', dust: 0, src: 'Допущение (не измерено).' },
+  rubber: { n: 'Резиновый коврик', rough: 0, rip: 0, rocks: 0, mu: 0.90, c0: 0.05, z1: 0, k: 0, s0: 0.02, col: '#2f3236', tex: 'noise', dust: 0, src: 'Допущение (не измерено).' },
+  marsDense: { n: 'Марсианский песок M90 (симулянт)', rough: 30, rip: 2, rocks: 6, mu: 0.66, c0: 0.03, z1: 2.5, k: 1, s0: 0.08, bk: BK_M90, col: '#b5653a', tex: 'sand', dust: 0.8,
     src: 'Беккер–Вонг, симулянт M90: c = 2 кПа, φ = 35°, n = 1,3, kc = 572,1, kφ = 4915,3, K = 2,54 см (arXiv 2606.06790, табл. 2). Для сравнения: в траншеях Spirit и Opportunity φ = 30–37°, c = 0–2 кПа (Sullivan et al., 2011).' + SRC_K },
-  marsDrift: { n: 'Рыхлый дрифт (наносы пыли)', mu: 0.36, c0: 0.03, z1: 3, k: 1.2, s0: 0.10, bk: { ...BK_LOOSE, ks: 1 }, col: '#c98a5e', tex: 'sand', dust: 1.4,
+  marsDrift: { n: 'Рыхлый дрифт (наносы пыли)', rough: 25, rip: 5, rocks: 2, mu: 0.36, c0: 0.03, z1: 3, k: 1.2, s0: 0.10, bk: { ...BK_LOOSE, ks: 1 }, col: '#c98a5e', tex: 'sand', dust: 1.4,
     src: 'Беккер–Вонг, рыхлый сухой песок: kc = 0,025, kφ = 50, n = 0,6, c = 25 Па, φ = 28° (arXiv 2512.05008, табл. 3.1; K взят как у M90 — допущение). Viking, «дрифт»: φ = 15,6–20,4° (NASA NTRS 20200003046).' + SRC_K },
-  troy:   { n: 'Рыхлый сульфатный песок под коркой («Troy»)', mu: 0.40, c0: 0.03, z1: 7, k: 2.2, s0: 0.14, bk: BK_LOOSE, col: '#e3c9a0', tex: 'sand', dust: 1.6,
+  troy:   { n: 'Рыхлый сульфатный песок под коркой («Troy»)', rough: 20, rip: 3, rocks: 0, mu: 0.40, c0: 0.03, z1: 7, k: 2.2, s0: 0.14, bk: BK_LOOSE, col: '#e3c9a0', tex: 'sand', dust: 1.6,
     src: 'В 2009 г. Spirit пробил корку в месте «Troy» и увяз в рыхлом сульфатном песке; буксование превышало 99 %. Модель: рыхлый песок (arXiv 2512.05008) с усиленным самозакапыванием ks = 1,5 — иллюстрация, не измерение.' },
   moon:   { n: 'Лунный реголит (Lunar Sourcebook)', mu: 0.84, c0: 0.03, z1: 6, k: 1.5, s0: 0.08, bk: BK_LUNAR, col: '#8d8d8d', tex: 'sand', dust: 1.2,
     src: 'Беккер–Вонг, Lunar Sourcebook, табл. 9.14: kc = 1,4, kφ = 820, n = 1, c = 0,17 кПа, φ = 35°, K = 1,78 см. Тот же набор — в демо ровера Curiosity в Project Chrono (arXiv 2610.30080).' + SRC_K },
-  moonLoose: { n: 'Рыхлый склон кратера', mu: 0.62, c0: 0.03, z1: 12, k: 2, s0: 0.12, bk: { ...BK_LUNAR, kp: 410, c: 0.05, phi: 30, ks: 2 }, col: '#a3a3a3', tex: 'sand', dust: 1.5,
+  moonLoose: { n: 'Рыхлый склон кратера', rough: 30, rip: 0, rocks: 4, mu: 0.62, c0: 0.03, z1: 12, k: 2, s0: 0.12, bk: { ...BK_LUNAR, kp: 410, c: 0.05, phi: 30, ks: 2 }, col: '#a3a3a3', tex: 'sand', dust: 1.5,
     src: 'Lunar Sourcebook, но рыхлее: kφ уменьшен вдвое, c = 0,05 кПа, φ = 30° (нижняя граница для лунного грунта), ks = 2. Это допущение, а не измерение.' },
 };
 
@@ -329,7 +329,9 @@ const DEF = [
     ['Iel', 'Ток электроники (ESP32 и др.)', 'А', 0, 0.5, 0.01, 0.08],
     ['Ig', 'Инерция ротора через редуктор', '×10⁻⁴ кг·м²', 0.3, 10, 0.1, 1],
   ]],
-  ['Препятствия', [
+  ['Рельеф и камни', [
+    ['roughmm', 'Неровность рельефа (перепад высот)', 'мм', 0, 80, 1, 0, 'бугры 5–40 см длиной; подвеска рокер-боги их отрабатывает'],
+    ['ripmm', 'Ветровая рябь (высота)', 'мм', 0, 12, 0.5, 0, 'как песчаная рябь на Марсе и Земле, шаг ≈ 7 см'],
     ['rocks', 'Количество камней', 'шт', 0, 20, 1, 0],
     ['rockH', 'Высота камня', 'мм', 3, 60, 1, 15],
     ['rockGap', 'Шаг между камнями', 'мм', 60, 600, 10, 200],
@@ -345,8 +347,8 @@ const LIVE = new Set(['duty', 'speed']);
 const SOILKEYS = ['mu', 'c0', 'z1mm', 'kss', 's0', 'bkOn', 'bkc', 'bkp', 'bkn', 'bkcoh', 'bkphi', 'bkK', 'bkks'];
 const V = {}; DEF.forEach(([, a]) => a.forEach(p => V[p[0]] = p[6]));
 let planet = 'earth', surf = 'carpet', trapSurf = 'none';
-try { const s = JSON.parse(localStorage.getItem('roverSim3') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
-const save = () => { try { localStorage.setItem('roverSim3', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('roverSim4') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
+const save = () => { try { localStorage.setItem('roverSim4', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
 const bkSI = (b, kScale) => ({ kc: b.kc * 1e3, kp: b.kp * 1e3, n: b.n, c: b.c * 1e3, phi: b.phi, K: b.K / 1000, ks: b.ks, kScale });
 const kScaleOf = v => v.bkSim ? (v.rmm / 1000) / 0.25 : 1;
 const soilOf = (k, v = V) => ({ mu: SOILS[k].mu, c0: SOILS[k].c0, z1: SOILS[k].z1 / 1000, k: SOILS[k].k, s0: SOILS[k].s0, bk: SOILS[k].bk ? bkSI(SOILS[k].bk, kScaleOf(v)) : null });
@@ -362,6 +364,7 @@ function physP(over = {}) {
     pivH: 0.040 * v.rmm / 27, bogH: 0.040 * v.rmm / 27, lug: v.lugmm / 1000,
     track: v.trackmm / 1000, wheelW: v.wmm / 1000, tauS: v.tauS, rpm: v.rpm,
     Is: v.Is, I0: v.I0, Iel: v.Iel, U: v.U, duty: v.duty / 100, Ig: v.Ig * 1e-4, acc: v.acc, settle: 0.5,
+    rough: v.roughmm / 1000, ripple: v.ripmm / 1000,
     rocks: v.rocks, rockH: v.rockH / 1000, rockGap: v.rockGap / 1000, seed: v.seed, goal: v.goal };
 }
 const f = (x, k = 2) => (isFinite(x) ? x.toFixed(k).replace('.', ',').replace('-', '−') : '—');
@@ -397,6 +400,7 @@ function buildRack() {
 function setSoil(k) {
   surf = k; if (!SOILS[k]) return;
   const s = SOILS[k]; V.mu = s.mu; V.c0 = s.c0; V.z1mm = s.z1; V.kss = s.k; V.s0 = s.s0; V.bkOn = s.bk ? 1 : 0;
+  V.roughmm = s.rough || 0; V.ripmm = s.rip || 0; V.rocks = s.rocks || 0;
   if (s.bk) { V.bkc = s.bk.kc; V.bkp = s.bk.kp; V.bkn = s.bk.n; V.bkcoh = s.bk.c; V.bkphi = s.bk.phi; V.bkK = s.bk.K; V.bkks = s.bk.ks; }
   syncRack();
 }
@@ -522,6 +526,48 @@ const dust = new THREE.Points(pGeo, pMat); dust.frustumCulled = false;
 // ruts: instanced quads coloured by depth
 const MAXR = 6000; let rutMesh = null, rutN = 0;
 let sim = null, links = [], wheelMats = [], lastRut = [], goalGate = null, arrows = null;
+// ---- deformable terrain mesh: base relief minus the rut grid of the physics core (S.terr) ----
+let terrMeshes = [], terrT = 0;
+function buildTerrain(S, soilK, sd, ground) {
+  const T = S.terr, P = S.P, nz = T.nz, cl = x => Math.max(T.X0, Math.min(T.X1, x));
+  terrMeshes = [];
+  const segs = P.trap ? [[T.X0, cl(P.trap.x1), soilK], [cl(P.trap.x1), cl(P.trap.x2), trapSurf], [cl(P.trap.x2), T.X1, soilK]] : [[T.X0, T.X1, soilK]];
+  for (const [a, b, k] of segs) {
+    const j0 = Math.round((a - T.X0) / T.dx), j1 = Math.round((b - T.X0) / T.dx), ncol = j1 - j0 + 1; if (ncol < 2) continue;
+    const nv = ncol * (nz + 1), pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3).fill(1), idx = new Uint32Array((ncol - 1) * nz * 6);
+    for (let c = 0; c < ncol; c++) for (let i = 0; i <= nz; i++) {
+      const v = c * (nz + 1) + i, x = T.X0 + (j0 + c) * T.dx, z = T.Z0 + i * T.dx, kk = i + (j0 + c) * (nz + 1);
+      pos.set([x, T.b0[kk] - T.def[kk], z], v * 3); uv.set([x / 0.6, z / 0.6], v * 2);
+    }
+    let q = 0; for (let c = 0; c < ncol - 1; c++) for (let i = 0; i < nz; i++) { const v = c * (nz + 1) + i; idx.set([v, v + 1, v + nz + 1, v + 1, v + nz + 2, v + nz + 1], q); q += 6; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals();
+    const s = SOILS[k] || sd, tex = canvasTex(s.tex, s.col); tex.repeat.set(1, 1);
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.93 })); m.receiveShadow = true; m.castShadow = false;
+    m.userData = { j0, j1 }; world3.add(m); terrMeshes.push(m);
+  }
+  // flat ground around the relief region (never under it: dips and ruts go below y = 0)
+  const flat = (x1, x2, z1, z2, k) => { const m = ground(x1, x2, k); m.geometry.dispose(); m.geometry = new THREE.PlaneGeometry(x2 - x1, z2 - z1); m.position.set((x1 + x2) / 2, 0, (z1 + z2) / 2);
+    m.material.map.repeat.set((x2 - x1) / 0.6, (z2 - z1) / 0.6); return m; };
+  flat(-12, T.X0, -2, 2, soilK); flat(T.X1, 28, -2, 2, soilK); flat(T.X0, T.X1, -2, T.Z0, soilK); flat(T.X0, T.X1, T.Z1, 2, soilK);
+}
+function updateTerrain(force) {
+  const T = sim && sim.terr; if (!T || T.dirty1 < T.dirty0) return;
+  const now = performance.now(); if (!force && now - terrT < 70) return; terrT = now;
+  const nz = T.nz, dref = 0.25 * sim.P.r;
+  for (const m of terrMeshes) {
+    const { j0, j1 } = m.userData, a = Math.max(j0, T.dirty0 - 1), b = Math.min(j1, T.dirty1 + 1); if (b < a) continue;
+    const pos = m.geometry.attributes.position, colA = m.geometry.attributes.color;
+    for (let j = a; j <= b; j++) for (let i = 0; i <= nz; i++) {
+      const v = (j - j0) * (nz + 1) + i, kk = i + j * (nz + 1), d = T.def[kk];
+      pos.array[v * 3 + 1] = T.b0[kk] - d;
+      const c = d > 0 ? 1 - 0.38 * Math.min(1, d / dref) : 1 + 0.12 * Math.min(1, -d / (0.4 * dref));   // compacted rut darker, loose berm lighter
+      colA.array[v * 3] = colA.array[v * 3 + 1] = colA.array[v * 3 + 2] = c;
+    }
+    pos.needsUpdate = true; colA.needsUpdate = true; m.geometry.computeVertexNormals();
+  }
+  T.dirty0 = Infinity; T.dirty1 = -1;
+}
 function build3D(S) {
   while (world3.children.length) world3.remove(world3.children[0]);
   while (roverG.children.length) roverG.remove(roverG.children[0]);
@@ -537,21 +583,21 @@ function build3D(S) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, 4), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 }));
     m.rotation.x = -Math.PI / 2; m.position.x = (x1 + x2) / 2; m.receiveShadow = true; world3.add(m); return m;
   };
-  if (P.trap) { ground(-12, P.trap.x1, soilK); const tm = ground(P.trap.x1, P.trap.x2, trapSurf); tm.position.y = 0.0002; ground(P.trap.x2, 28, soilK);
-    const tl = label('ловушка: ' + SOILS[trapSurf].n.toLowerCase().replace(/ \(.*\)| под коркой.*$/, ''), '#ffcc66', 0.026); tl.position.set((P.trap.x1 + P.trap.x2) / 2, 0.03, 0.3); world3.add(tl); }
-  else ground(-12, 28, soilK);
+  buildTerrain(S, soilK, sd, ground);
+  if (P.trap) {
+    const tl = label('ловушка: ' + SOILS[trapSurf].n.toLowerCase().replace(/ \(.*\)| под коркой.*$/, ''), '#ffcc66', 0.026); tl.position.set((P.trap.x1 + P.trap.x2) / 2, 0.05, 0.36); world3.add(tl); }
   const mk = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 });
   for (let i = -5; i <= 60; i++) { const x = i * 0.1, big = i % 5 === 0;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(big ? 0.004 : 0.002, big ? 0.36 : 0.22), mk); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.0006, 0); world3.add(m);
-    if (big && i >= 0) { const l = label(f(x, 1) + ' м', '#ffffff', 0.035); l.position.set(x, 0.03, -0.24); world3.add(l); } }
-  const startL = new THREE.Mesh(new THREE.PlaneGeometry(0.006, 0.4), new THREE.MeshBasicMaterial({ color: 0x6fd3e6 })); startL.rotation.x = -Math.PI / 2; startL.position.set(0, 0.0008, 0); world3.add(startL);
+    for (const zs of [-1, 1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(big ? 0.004 : 0.002, big ? 0.06 : 0.03), mk); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.0006, zs * 0.345); world3.add(m); }
+    if (big && i >= 0) { const l = label(f(x, 1) + ' м', '#ffffff', 0.035); l.position.set(x, 0.03, -0.40); world3.add(l); } }
+  for (const zs of [-1, 1]) { const startL = new THREE.Mesh(new THREE.PlaneGeometry(0.006, 0.07), new THREE.MeshBasicMaterial({ color: 0x6fd3e6 })); startL.rotation.x = -Math.PI / 2; startL.position.set(0, 0.0008, zs * 0.345); world3.add(startL); }
   goalGate = new THREE.Group();
   for (const z of [-0.2, 0.2]) { const p = box(0.006, 0.16, 0.006, M.mars); p.position.set(0, 0.08, z); goalGate.add(p); }
   const top = box(0.006, 0.012, 0.406, M.mars); top.position.y = 0.16; goalGate.add(top);
   const gl = label('ЦЕЛЬ ' + f(V.goal, 1) + ' м', '#ffb07f', 0.04); gl.position.y = 0.2; goalGate.add(gl);
   goalGate.position.x = V.goal; world3.add(goalGate);
   const rm = M.rock.clone(); rm.color.set(new THREE.Color(sd.col).multiplyScalar(0.55));
-  for (const r of S.rocks) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r.h, 1), rm); m.position.set(r.x, 0, r.z); m.castShadow = m.receiveShadow = true; m.rotation.set(r.x * 7, r.z * 11, r.h * 50); world3.add(m); }
+  for (const r of S.rocks) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r.h, 1), rm); m.position.set(r.x, S.terr.relief(r.x, r.z) - 0.15 * r.h, r.z); m.castShadow = m.receiveShadow = true; m.rotation.set(r.x * 7, r.z * 11, r.h * 50); world3.add(m); }
   rutMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }), MAXR);
   rutMesh.count = 0; rutN = 0; rutMesh.frustumCulled = false; rutMesh.visible = VIS.ruts; world3.add(rutMesh); lastRut = S.wheels.map(() => null);
   pPos.fill(-10); pLife.fill(0); pGeo.attributes.position.needsUpdate = true; { const dc = new THREE.Color(sd.col), hsl = {}; dc.getHSL(hsl); pMat.color.setHSL(hsl.h, Math.min(1, hsl.s * 1.1), hsl.l > 0.45 ? hsl.l * 0.55 : Math.min(0.9, hsl.l * 1.7)); }
@@ -613,7 +659,8 @@ const SC = 0.05; // force arrow scale: 1 N = 5 cm
 const _a = new THREE.Vector3(), _b = new THREE.Vector3();
 function sync3D(dtw) {
   const P = sim.P;
-  roverG.position.y = -sim.tel.z; // the whole rover sinks by the mean wheel sinkage
+  roverG.position.y = 0; // each wheel sinks physically (contact radius r − z), the terrain mesh shows the ruts
+  updateTerrain(false);
   for (const [b, o] of links) { const t = b.translation(), q = b.rotation(); o.position.set(t.x, t.y, t.z); o.quaternion.set(q.x, q.y, q.z, q.w); }
   sim.wheels.forEach((w, i) => {
     const s = w.touch ? Math.max(0, w.s) : 0, c = slipColor(s); wheelMats[i].color.copy(c); wheelMats[i].emissive.copy(c);
@@ -621,7 +668,7 @@ function sync3D(dtw) {
     // ruts: soft soil always (darker = deeper), hard floor only when skidding
     if (VIS.ruts && w.touch && !w.rock && t.y < P.r + 0.003) {
       const soft = !!sd.bk || sd.z1 > 0, skid = !soft && s > 0.3;
-      if (soft || skid) {
+      if (skid) {                                              // soft soils: the deformed terrain mesh shows the rut itself
         const l = lastRut[i];
         if (!l || Math.abs(t.x - l.x) > 0.006 || (s > 0.5 && sim.t - l.t > 0.25)) { addRut(t.x - 0.003, t.z, l ? Math.max(0.006, Math.min(0.02, Math.abs(t.x - l.x) + 0.002)) : 0.008, P.wheelW * (soft ? 1 : 0.7), w.z, skid, sd.col); lastRut[i] = { x: t.x, t: sim.t }; }
       }
@@ -632,7 +679,7 @@ function sync3D(dtw) {
       for (let k = 0; k < n; k++) {
         const j = pHead * 3; pLife[pHead] = 0; pHead = (pHead + 1) % MAXP;
         const el = 0.5 + Math.random() * 0.7, sp = Math.max(0.05, vsl) * (0.5 + Math.random() * 0.8) + 0.05 * Math.random();
-        pPos[j] = t.x - P.r * (0.6 + 0.3 * Math.random()); pPos[j + 1] = 0.001 + Math.random() * 0.004; pPos[j + 2] = t.z + (Math.random() - 0.5) * P.wheelW;
+        pPos[j] = t.x - P.r * (0.6 + 0.3 * Math.random()); pPos[j + 1] = sim.terr.h(pPos[j], t.z) + 0.001 + Math.random() * 0.004; pPos[j + 2] = t.z + (Math.random() - 0.5) * P.wheelW;
         pVel[j] = w.vx - sp * Math.cos(el); pVel[j + 1] = sp * Math.sin(el); pVel[j + 2] = (Math.random() - 0.5) * 0.4 * sp;
       }
     }
