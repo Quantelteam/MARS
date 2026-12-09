@@ -234,7 +234,7 @@ td.ok{color:var(--ok)}td.bad{color:var(--bad)}
 <p class="foot">Модель: Rapier 0.21 (физика твёрдых тел), Three.js 0.187 (графика). Склон задаётся наклоном вектора g. Тяга: характеристика коллекторного мотора с редуктором τ = d·τ<sub>s</sub> − (τ<sub>s</sub>/ω<sub>0</sub>)·ω на каждом из 6 колёс. Нагрузка на каждое колесо берётся из сил контакта. Грунт упрощён: погружение z = z<sub>1</sub>·N·(1 + k·s), сопротивление c = c<sub>0</sub> + tg(α/2), cos α = 1 − z/r; тяга растёт с буксованием F ≤ μN(1 − e<sup>−s/s₀</sup>) (Яноши — Ханамото). Подвеска rocker-bogie с дифференциальной балкой. Пыль летит по баллистике с g планеты (на Земле с сопротивлением воздуха). Значения ровера и земных поверхностей — допущения для Papaya Pathfinder Mini; μ реголитов оценён как tg φ по опубликованным углам внутреннего трения. Замените своими измерениями.</p>
 
 <script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/","rapier":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"}}
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/","rapier":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs","cannon-es":"https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"}}
 </script>
 <script type="module">
 {
@@ -338,6 +338,7 @@ const DEF = [
     ['seed', 'Случайная раскладка (seed)', '', 1, 99, 1, 7],
   ]],
   ['Физика и время', [
+    ['eng', 'Движок: 0 — Rapier (быстрый), 1 — cannon-es (для сравнения)', '', 0, 1, 1, 0, 'cannon-es на неровном грунте в ~9 раз медленнее: симуляция пойдёт медленнее реального времени'],
     ['hz', 'Частота расчёта (шагов в секунду)', 'Гц', 120, 960, 60, 240, 'больше — точнее, но медленнее'],
     ['iters', 'Итерации решателя', '', 2, 32, 1, 8],
     ['speed', 'Скорость показа', '×', 0.1, 4, 0.1, 1, 'замедленная съёмка или ускорение'],
@@ -364,7 +365,7 @@ function physP(over = {}) {
     pivH: 0.040 * v.rmm / 27, bogH: 0.040 * v.rmm / 27, lug: v.lugmm / 1000,
     track: v.trackmm / 1000, wheelW: v.wmm / 1000, tauS: v.tauS, rpm: v.rpm,
     Is: v.Is, I0: v.I0, Iel: v.Iel, U: v.U, duty: v.duty / 100, Ig: v.Ig * 1e-4, acc: v.acc, settle: 0.5,
-    rough: v.roughmm / 1000, ripple: v.ripmm / 1000,
+    rough: v.roughmm / 1000, ripple: v.ripmm / 1000, engine: v.eng ? 'cannon' : 'rapier',
     rocks: v.rocks, rockH: v.rockH / 1000, rockGap: v.rockGap / 1000, seed: v.seed, goal: v.goal };
 }
 const f = (x, k = 2) => (isFinite(x) ? x.toFixed(k).replace('.', ',').replace('-', '−') : '—');
@@ -428,9 +429,10 @@ function changed(id) {
 }
 
 // ======================= LIBRARIES =======================
-let THREE, OrbitControls, R;
+let THREE, OrbitControls, R, CANNON = null;
 try {
   [THREE, { OrbitControls }, { default: R }] = await Promise.all([import('three'), import('three/addons/controls/OrbitControls.js'), import('rapier')]);
+  import('cannon-es').then(m => { CANNON = m; createSimCannon = createSimCannonImpl; }).catch(() => {});
   await R.init();
 } catch (e) {
   $('load').textContent = 'Не удалось загрузить библиотеки (нужен интернет: cdn.jsdelivr.net). ' + e.message;
@@ -741,8 +743,8 @@ function banner(text, sub, ms = 2600) { const b = $('banner'); b.innerHTML = '';
 const clockText = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = t - m * 60; return `T+${String(m).padStart(2, '0')}:${f(s, 1).padStart(4, '0')}`; };
 
 function resetSim(keepRunning = false) {
-  if (sim) { if (hist.length > 10) { ghosts.unshift(hist); ghosts = ghosts.slice(0, 3); } sim.world.free(); }
-  sim = createSim(R, physP()); hist = []; slipT = 0; finished = false; state = 'idle'; slipWarned = false; trapLogged = false;
+  if (sim) { if (hist.length > 10) { ghosts.unshift(hist); ghosts = ghosts.slice(0, 3); } sim.free(); }
+  const Pn = physP(); sim = Pn.engine === 'cannon' && CANNON ? createSimCannonImpl(CANNON, Pn) : createSim(R, Pn); hist = []; slipT = 0; finished = false; state = 'idle'; slipWarned = false; trapLogged = false;
   build3D(sim); placeCamera(true); sync3D(0);
   running = keepRunning; $('bStart').textContent = running ? '⏸ Пауза' : '▶ Старт';
   setStatus('', running ? 'Движение' : 'На старте');
@@ -902,7 +904,7 @@ const SER = { angle: ['Угол θ', '°', 0, 30, 3], mass: ['Масса m', 'к
 $('sMode').addEventListener('change', e => { const s = SER[e.target.value]; $('sFrom').value = s[2]; $('sTo').value = s[3]; $('sStep').value = s[4]; $('sShowL').style.display = e.target.value === 'angle' ? '' : 'none'; });
 $('sShow').addEventListener('change', () => drawSeries());
 const tick = () => new Promise(r => setTimeout(r, 0));
-function trial(over) { const P = physP(over), secs = Math.min(V.tmax, 30) + P.settle; return runTrial(R, P, secs); }
+function trial(over) { const P = physP(over), secs = Math.min(V.tmax, 30) + P.settle; return runTrial(P.engine === 'cannon' && CANNON ? CANNON : R, P, secs); }
 async function maxAngle(over) { // largest climbable angle, 0.5° resolution (bisection between pass and fail)
   let lo = 0, hi = 45;
   if (!trial({ ...over, angle: 0 }).ok) return { a: NaN };

@@ -96,7 +96,8 @@ function createSim(R, P) {
   const world = new R.World({ x: -g * Math.sin(th), y: -g * Math.cos(th), z: 0 });
   world.timestep = P.dt;
   world.numSolverIterations = P.iters;
-  world.lengthUnit = 0.05;            // our objects are ~5 cm, not ~1 m: scale contact tolerances accordingly
+  if (P.pgs) world.numInternalPgsIterations = P.pgs;
+  world.lengthUnit = P.lenUnit || 0.01;  // small rover (cm scale): tight contact/joint tolerances; 0.05 let the suspension joints stretch on rough ground
   const ROVER = 0x00020001; // rover parts collide only with ground
   const groundGroups = (0x0001 << 16) | 0x0002;
   const MUL = R.CoefficientCombineRule.Multiply;
@@ -191,8 +192,25 @@ function createSim(R, P) {
   }
   const eq = new R.EventQueue(true), wheelByHandle = new Map();
   for (const w of wheels) { w.col.setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS); w.col.setContactForceEventThreshold(0); wheelByHandle.set(w.col.handle, w); }
-  const S = { world, eq, wheelByHandle, body, wheels, arms, rocks, rockH, bar, rods, rodL, lev, P, th, terr, t: 0, x0: null, E: 0, Eel: 0, Q: 0, Erol: 0,
+  const S = { engine: 'rapier', world, eq, wheelByHandle, body, wheels, arms, rocks, rockH, bar, rods, rodL, lev, P, th, terr, t: 0, x0: null, E: 0, Eel: 0, Q: 0, Erol: 0,
     tel: { t: 0, x: 0, v: 0, w: 0, slip: 0, Pm: 0, Pel: 0, I: 0, tau: 0, pitch: 0, roll: 0, z: 0, c: 0 } };
+  // contact forces come from force events (contactPair impulses are not reported for heightfield ground)
+  S.stepWorld = () => {
+    for (const w of wheels) { w._fx = 0; w._fy = 0; w._fz = 0; }
+    world.step(eq);
+    eq.drainContactForceEvents(e => { const w = wheelByHandle.get(e.collider1()) || wheelByHandle.get(e.collider2()); if (!w) return; const f = e.totalForce(); w._fx += f.x; w._fy += f.y; w._fz += f.z; });
+  };
+  S.wheelContact = w => {
+    let rock = false, nx = 0, ny = 0, nz = 0;
+    world.contactPairsWith(w.col, other => {
+      world.contactPair(w.col, other, m => { const k = m.numContacts(); if (!k) return; const n = m.normal(), sg = n.y < 0 ? -1 : 1; nx += sg * n.x * k; ny += sg * n.y * k; nz += sg * n.z * k; });
+      if (rockH.has(other.handle)) rock = true;
+    });
+    const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny = nl > 1e-9 && ny ? ny / nl : 1; nz /= nl;
+    const Fn = Math.abs(w._fx * nx + w._fy * ny + w._fz * nz), Fall = Math.hypot(w._fx, w._fy, w._fz);
+    return { N: Fn, F: Math.sqrt(Math.max(0, Fall * Fall - Fn * Fn)), rock };
+  };
+  S.free = () => { world.free(); eq.free(); };
   return S;
 }
 
@@ -253,26 +271,15 @@ function stepSim(S, drive = true) {
     Prol += Fr * vx;
   }
   const phL = relAngleZ(q, arms[0].rk.rotation()), phR = relAngleZ(q, arms[1].rk.rotation());
-  // contact forces come from force events (contactPair impulses are not reported for heightfield ground)
-  for (const w of wheels) { w._fx = 0; w._fy = 0; w._fz = 0; }
-  world.step(S.eq);
-  S.eq.drainContactForceEvents(e => {
-    const w = S.wheelByHandle.get(e.collider1()) || S.wheelByHandle.get(e.collider2()); if (!w) return;
-    const f = e.totalForce(); w._fx += f.x; w._fy += f.y; w._fz += f.z;
-  });
+  S.stepWorld();                       // engine-specific: Rapier or cannon-es
   S.t += P.dt;
   // contact forces, slip and sinkage of every wheel
   let zs = 0, cs = 0, nt = 0;
   for (const w of wheels) {
-    let rock = false, nx = 0, ny = 0, nz = 0;
-    world.contactPairsWith(w.col, other => {
-      world.contactPair(w.col, other, m => { const k = m.numContacts(); if (!k) return; const n = m.normal(), sg = n.y < 0 ? -1 : 1; nx += sg * n.x * k; ny += sg * n.y * k; nz += sg * n.z * k; });
-      if (S.rockH.has(other.handle)) rock = true;
-    });
-    const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny = nl > 1e-9 && ny ? ny / nl : 1; nz /= nl;
-    const Fn = Math.abs(w._fx * nx + w._fy * ny + w._fz * nz), Fall = Math.hypot(w._fx, w._fy, w._fz);
+    const ct = S.wheelContact(w);        // engine-specific: normal load N and tangential force F of this wheel
+    let rock = ct.rock;
     { const tr = w.b.translation(); if (S.terr.rocks.length && S.terr.onRock(tr.x, tr.z)) rock = true; }
-    w.N = Fn; w.F = Math.sqrt(Math.max(0, Fall * Fall - Fn * Fn)); w.rock = rock; w.touch = w.N > 0.01;
+    w.N = ct.N; w.F = ct.F; w.rock = rock; w.touch = w.N > 0.01;
     w.Nf += (w.N - w.Nf) * Math.min(1, P.dt / 0.03); w.Ff += (w.F - w.Ff) * Math.min(1, P.dt / 0.03);
     w.vx = w.b.linvel().x;
     const vs = w.wr * P.r;                                    // speed of the wheel rim
@@ -314,9 +321,11 @@ function stepSim(S, drive = true) {
   return T;
 }
 
+// cannon-es variant of createSim lives in core_cannon.js (same S interface); the page/test installs it here
+var createSimCannon = typeof createSimCannon !== 'undefined' ? createSimCannon : null;
 // one headless run: returns the verdict and the averages
 function runTrial(R, P, seconds) {
-  const S = createSim(R, P);
+  const S = P.engine === 'cannon' ? createSimCannon(R, P) : createSim(R, P);
   const n = Math.round(seconds / P.dt);
   let T, slipSum = 0, k = 0, zMax = 0;
   for (let i = 0; i < n; i++) {
@@ -328,7 +337,7 @@ function runTrial(R, P, seconds) {
   const ok = T.x >= P.goal;
   const out = { angle: P.angle, ok, dist: T.x, v: T.x / Math.max(1e-6, seconds - P.settle), slip: k ? slipSum / k : 0, slipEnd: T.slip, zMax,
     ePerM: ok ? S.Eel / T.x : NaN, Emech: S.E, Eel: S.Eel, I: S.Q / Math.max(1e-6, seconds - P.settle) };
-  S.world.free(); S.eq.free();
+  S.free();
   return out;
 }
 // Theory for a quasi-static climb: per-wheel load N = m g cosθ / 6, static sinkage, c_eff = c0 + tg(α/2)
@@ -354,4 +363,4 @@ const THEORY = (P, soil = P.soil || SOIL_DEFAULT) => {
   const t0 = P.angle * Math.PI / 180;
   return { traction: tr, torque: mot >= 89.9 ? 90 : mot, limit: Math.min(tr, mot), c: ceff(t0), z: Math.min(0.7 * P.r, soil.z1 * P.mass * P.g * Math.cos(t0) / 6) };
 };
-if (typeof module !== 'undefined') module.exports = { createSim, stepSim, runTrial, THEORY, sinkC, soilAt, bkMu, bkSink };
+if (typeof module !== 'undefined') module.exports = { createSim, stepSim, runTrial, THEORY, sinkC, soilAt, bkMu, bkSink, bkH0, bkSlipF, bkRc, makeTerrain, quatRotZ, relAngleZ, setCannonFactory: f => { createSimCannon = f; } };

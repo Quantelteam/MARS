@@ -1,0 +1,674 @@
+{
+ "sweep": [
+  {
+   "eng": "rapier",
+   "angle": 0,
+   "ok": 1,
+   "slip": 3.3,
+   "zmax": 0.98
+  },
+  {
+   "eng": "rapier",
+   "angle": 2,
+   "ok": 1,
+   "slip": 3.9,
+   "zmax": 0.98
+  },
+  {
+   "eng": "rapier",
+   "angle": 4,
+   "ok": 1,
+   "slip": 5,
+   "zmax": 0.96
+  },
+  {
+   "eng": "rapier",
+   "angle": 6,
+   "ok": 1,
+   "slip": 6.3,
+   "zmax": 0.96
+  },
+  {
+   "eng": "rapier",
+   "angle": 8,
+   "ok": 1,
+   "slip": 7.8,
+   "zmax": 0.98
+  },
+  {
+   "eng": "rapier",
+   "angle": 10,
+   "ok": 1,
+   "slip": 9.2,
+   "zmax": 1
+  },
+  {
+   "eng": "rapier",
+   "angle": 12,
+   "ok": 1,
+   "slip": 10.6,
+   "zmax": 1
+  },
+  {
+   "eng": "rapier",
+   "angle": 14,
+   "ok": 1,
+   "slip": 12.2,
+   "zmax": 1.02
+  },
+  {
+   "eng": "rapier",
+   "angle": 16,
+   "ok": 1,
+   "slip": 13.9,
+   "zmax": 1.04
+  },
+  {
+   "eng": "rapier",
+   "angle": 18,
+   "ok": 1,
+   "slip": 15.7,
+   "zmax": 1.05
+  },
+  {
+   "eng": "rapier",
+   "angle": 20,
+   "ok": 1,
+   "slip": 17.3,
+   "zmax": 1.06
+  },
+  {
+   "eng": "rapier",
+   "angle": 22,
+   "ok": 0,
+   "slip": 62,
+   "zmax": 1.12
+  },
+  {
+   "eng": "rapier",
+   "angle": 24,
+   "ok": 0,
+   "slip": 47,
+   "zmax": 0.71
+  },
+  {
+   "eng": "rapier",
+   "angle": 26,
+   "ok": 0,
+   "slip": 38.5,
+   "zmax": 0.61
+  },
+  {
+   "eng": "rapier",
+   "angle": 28,
+   "ok": 0,
+   "slip": 31.3,
+   "zmax": 0.53
+  },
+  {
+   "eng": "cannon",
+   "angle": 0,
+   "ok": 1,
+   "slip": 4.6,
+   "zmax": 0.98
+  },
+  {
+   "eng": "cannon",
+   "angle": 2,
+   "ok": 1,
+   "slip": 5.4,
+   "zmax": 0.98
+  },
+  {
+   "eng": "cannon",
+   "angle": 4,
+   "ok": 1,
+   "slip": 6.8,
+   "zmax": 0.99
+  },
+  {
+   "eng": "cannon",
+   "angle": 6,
+   "ok": 1,
+   "slip": 7.6,
+   "zmax": 0.98
+  },
+  {
+   "eng": "cannon",
+   "angle": 8,
+   "ok": 1,
+   "slip": 8.9,
+   "zmax": 1
+  },
+  {
+   "eng": "cannon",
+   "angle": 10,
+   "ok": 1,
+   "slip": 9.9,
+   "zmax": 1
+  },
+  {
+   "eng": "cannon",
+   "angle": 12,
+   "ok": 1,
+   "slip": 11.3,
+   "zmax": 1.02
+  },
+  {
+   "eng": "cannon",
+   "angle": 14,
+   "ok": 1,
+   "slip": 12.5,
+   "zmax": 1.03
+  },
+  {
+   "eng": "cannon",
+   "angle": 16,
+   "ok": 1,
+   "slip": 14.3,
+   "zmax": 1.06
+  },
+  {
+   "eng": "cannon",
+   "angle": 18,
+   "ok": 1,
+   "slip": 17.1,
+   "zmax": 1.06
+  },
+  {
+   "eng": "cannon",
+   "angle": 20,
+   "ok": 1,
+   "slip": 29.4,
+   "zmax": 1.07
+  },
+  {
+   "eng": "cannon",
+   "angle": 22,
+   "ok": 1,
+   "slip": 32.5,
+   "zmax": 1.03
+  },
+  {
+   "eng": "cannon",
+   "angle": 24,
+   "ok": 0,
+   "slip": 26.5,
+   "zmax": 0.59
+  },
+  {
+   "eng": "cannon",
+   "angle": 26,
+   "ok": 0,
+   "slip": 19.4,
+   "zmax": 0.49
+  },
+  {
+   "eng": "cannon",
+   "angle": 28,
+   "ok": 0,
+   "slip": 15.7,
+   "zmax": 0.47
+  }
+ ],
+ "rough": [
+  {
+   "eng": "rapier",
+   "planet": "mars",
+   "seed": 1,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 6.3,
+   "tilt_max": 6.3,
+   "fell": 0,
+   "sim_s": 6.8
+  },
+  {
+   "eng": "rapier",
+   "planet": "mars",
+   "seed": 3,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 4,
+   "tilt_max": 5.8,
+   "fell": 0,
+   "sim_s": 6.83
+  },
+  {
+   "eng": "rapier",
+   "planet": "mars",
+   "seed": 7,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 5.7,
+   "tilt_max": 6.4,
+   "fell": 0,
+   "sim_s": 6.87
+  },
+  {
+   "eng": "rapier",
+   "planet": "mars",
+   "seed": 11,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 4.9,
+   "tilt_max": 5.1,
+   "fell": 0,
+   "sim_s": 6.79
+  },
+  {
+   "eng": "rapier",
+   "planet": "mars",
+   "seed": 19,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 4.6,
+   "tilt_max": 5.9,
+   "fell": 0,
+   "sim_s": 6.83
+  },
+  {
+   "eng": "rapier",
+   "planet": "mars",
+   "seed": 23,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 4.4,
+   "tilt_max": 7.4,
+   "fell": 0,
+   "sim_s": 6.85
+  },
+  {
+   "eng": "rapier",
+   "planet": "moon",
+   "seed": 1,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 5.8,
+   "tilt_max": 9.3,
+   "fell": 0,
+   "sim_s": 6.82
+  },
+  {
+   "eng": "rapier",
+   "planet": "moon",
+   "seed": 3,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 3.9,
+   "tilt_max": 7,
+   "fell": 0,
+   "sim_s": 6.75
+  },
+  {
+   "eng": "rapier",
+   "planet": "moon",
+   "seed": 7,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 5,
+   "tilt_max": 6.8,
+   "fell": 0,
+   "sim_s": 6.83
+  },
+  {
+   "eng": "rapier",
+   "planet": "moon",
+   "seed": 11,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 4.8,
+   "tilt_max": 6.3,
+   "fell": 0,
+   "sim_s": 6.77
+  },
+  {
+   "eng": "rapier",
+   "planet": "moon",
+   "seed": 19,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 6.4,
+   "tilt_max": 10.7,
+   "fell": 0,
+   "sim_s": 6.92
+  },
+  {
+   "eng": "rapier",
+   "planet": "moon",
+   "seed": 23,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 24.5,
+   "tilt_max": 17.4,
+   "fell": 0,
+   "sim_s": 7.3
+  },
+  {
+   "eng": "rapier",
+   "planet": "earth",
+   "seed": 1,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 5.6,
+   "tilt_max": 6.3,
+   "fell": 0,
+   "sim_s": 10.09
+  },
+  {
+   "eng": "rapier",
+   "planet": "earth",
+   "seed": 3,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 3.3,
+   "tilt_max": 4.6,
+   "fell": 0,
+   "sim_s": 9.47
+  },
+  {
+   "eng": "rapier",
+   "planet": "earth",
+   "seed": 7,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 4.5,
+   "tilt_max": 6.4,
+   "fell": 0,
+   "sim_s": 10.28
+  },
+  {
+   "eng": "rapier",
+   "planet": "earth",
+   "seed": 11,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 6.3,
+   "tilt_max": 5.7,
+   "fell": 0,
+   "sim_s": 9.76
+  },
+  {
+   "eng": "rapier",
+   "planet": "earth",
+   "seed": 19,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 4.3,
+   "tilt_max": 6.3,
+   "fell": 0,
+   "sim_s": 9.82
+  },
+  {
+   "eng": "rapier",
+   "planet": "earth",
+   "seed": 23,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 3.9,
+   "tilt_max": 5.5,
+   "fell": 0,
+   "sim_s": 9.7
+  },
+  {
+   "eng": "cannon",
+   "planet": "mars",
+   "seed": 1,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 8.8,
+   "tilt_max": 8.5,
+   "fell": 0,
+   "sim_s": 6.41
+  },
+  {
+   "eng": "cannon",
+   "planet": "mars",
+   "seed": 3,
+   "x": 1.497,
+   "ok": 0,
+   "rocker_max": 208.4,
+   "tilt_max": 72.6,
+   "fell": 0,
+   "sim_s": 6.7
+  },
+  {
+   "eng": "cannon",
+   "planet": "mars",
+   "seed": 7,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 9.5,
+   "tilt_max": 9.5,
+   "fell": 0,
+   "sim_s": 6.42
+  },
+  {
+   "eng": "cannon",
+   "planet": "mars",
+   "seed": 11,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 6.7,
+   "tilt_max": 8.5,
+   "fell": 0,
+   "sim_s": 6.36
+  },
+  {
+   "eng": "cannon",
+   "planet": "mars",
+   "seed": 19,
+   "x": 1.183,
+   "ok": 0,
+   "rocker_max": 296.7,
+   "tilt_max": 80.3,
+   "fell": 1,
+   "sim_s": 5.66
+  },
+  {
+   "eng": "cannon",
+   "planet": "mars",
+   "seed": 23,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 10.2,
+   "tilt_max": 11.8,
+   "fell": 0,
+   "sim_s": 6.43
+  },
+  {
+   "eng": "cannon",
+   "planet": "moon",
+   "seed": 1,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 7.2,
+   "tilt_max": 6,
+   "fell": 0,
+   "sim_s": 6.59
+  },
+  {
+   "eng": "cannon",
+   "planet": "moon",
+   "seed": 3,
+   "x": 1.502,
+   "ok": 1,
+   "rocker_max": 5.5,
+   "tilt_max": 7.3,
+   "fell": 0,
+   "sim_s": 6.58
+  },
+  {
+   "eng": "cannon",
+   "planet": "moon",
+   "seed": 7,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 9.2,
+   "tilt_max": 8.2,
+   "fell": 0,
+   "sim_s": 6.53
+  },
+  {
+   "eng": "cannon",
+   "planet": "moon",
+   "seed": 11,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 6.4,
+   "tilt_max": 7.2,
+   "fell": 0,
+   "sim_s": 6.53
+  },
+  {
+   "eng": "cannon",
+   "planet": "moon",
+   "seed": 19,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 9.5,
+   "tilt_max": 9.7,
+   "fell": 0,
+   "sim_s": 6.59
+  },
+  {
+   "eng": "cannon",
+   "planet": "moon",
+   "seed": 23,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 32.1,
+   "tilt_max": 21.9,
+   "fell": 0,
+   "sim_s": 6.65
+  },
+  {
+   "eng": "cannon",
+   "planet": "earth",
+   "seed": 1,
+   "x": 1.5,
+   "ok": 1,
+   "rocker_max": 13.8,
+   "tilt_max": 14.6,
+   "fell": 0,
+   "sim_s": 7.36
+  },
+  {
+   "eng": "cannon",
+   "planet": "earth",
+   "seed": 3,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 12.4,
+   "tilt_max": 15.2,
+   "fell": 0,
+   "sim_s": 7.36
+  },
+  {
+   "eng": "cannon",
+   "planet": "earth",
+   "seed": 7,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 14.8,
+   "tilt_max": 15.2,
+   "fell": 0,
+   "sim_s": 7.39
+  },
+  {
+   "eng": "cannon",
+   "planet": "earth",
+   "seed": 11,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 11.9,
+   "tilt_max": 14.8,
+   "fell": 0,
+   "sim_s": 7.4
+  },
+  {
+   "eng": "cannon",
+   "planet": "earth",
+   "seed": 19,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 14.9,
+   "tilt_max": 17.8,
+   "fell": 0,
+   "sim_s": 7.39
+  },
+  {
+   "eng": "cannon",
+   "planet": "earth",
+   "seed": 23,
+   "x": 1.501,
+   "ok": 1,
+   "rocker_max": 15,
+   "tilt_max": 17.6,
+   "fell": 0,
+   "sim_s": 7.4
+  }
+ ],
+ "trap": [
+  {
+   "eng": "rapier",
+   "angle": 0,
+   "ok": 1,
+   "dist": 1.2,
+   "slip": 17,
+   "zmax": 5.5
+  },
+  {
+   "eng": "rapier",
+   "angle": 5,
+   "ok": 1,
+   "dist": 1.2,
+   "slip": 19,
+   "zmax": 4.6
+  },
+  {
+   "eng": "rapier",
+   "angle": 8,
+   "ok": 1,
+   "dist": 1.2,
+   "slip": 21,
+   "zmax": 5.1
+  },
+  {
+   "eng": "cannon",
+   "angle": 0,
+   "ok": 1,
+   "dist": 1.2,
+   "slip": 8,
+   "zmax": 3.6
+  },
+  {
+   "eng": "cannon",
+   "angle": 5,
+   "ok": 1,
+   "dist": 1.2,
+   "slip": 11,
+   "zmax": 3.6
+  },
+  {
+   "eng": "cannon",
+   "angle": 8,
+   "ok": 1,
+   "dist": 1.2,
+   "slip": 12,
+   "zmax": 3.6
+  }
+ ],
+ "cpu": {
+  "rapier": {
+   "sweep_s": 2.548,
+   "rough_s": 12.457,
+   "rough_sim_s": 141.48
+  },
+  "cannon": {
+   "sweep_s": 7.137,
+   "rough_s": 140.294,
+   "rough_sim_s": 121.75000000000003
+  }
+ }
+}
