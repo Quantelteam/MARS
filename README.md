@@ -1,14 +1,38 @@
-# Rover simulator
+# MARS — симулятор ровера Papaya Pathfinder Mini
 
-Browser simulator of a six-wheeled rocker-bogie rover (Rapier physics + Three.js).
-School research project, section "Astronomy".
+Школьный исследовательский проект (секция «Астрономия»): подвижность шестиколёсного ровера с подвеской рокер-боги на разных грунтах и планетах.
 
-- Planets: Earth, Mars, Moon (gravity, sky, dust)
-- Soils: tile, carpet, grass, sand, Martian regolith, "Troy" trap, lunar regolith, etc.
-- Visible wheel slip, sinkage, ruts, per-wheel load panel, auto-series lab (max slope angle)
+## Что здесь
 
-Open `rover_simulator.html` in a browser (needs internet for CDN scripts).
-Sources: `core.js` (physics), `page.html` (UI template), `build.py` (assembles the page).
+| Файл | Что это |
+|---|---|
+| `rover_simulator.html` | готовый симулятор — открыть в браузере (нужен интернет для Three.js и Rapier с CDN) |
+| `core.js` | физика: Rapier + модель грунта Беккера–Вонга / Яноши–Ханамото |
+| `page.html` | интерфейс (шаблон); `build.py` собирает из него `rover_simulator.html` |
+| `rover_mesh.js` | 3D-детали Papaya Pathfinder Mini из CAD (упаковано `tools/pack_stl.py`) |
+| `chrono/` | проверка в Project Chrono (PyChrono): скрипт, инструкция, пример результатов |
+| `tests/` | проверки физики в Node |
 
-This is a model, not an experiment. Soil parameters are approximations from published
-MER / Viking / lunar data and must not be presented as measurements.
+## Ровер
+
+Papaya Pathfinder Mini — открытый ровер на ESP32 с 6 моторами N20: https://github.com/tronxi/papaya-pathfinder (Apache-2.0). 3D-модель и размеры взяты из его CAD: шина Ø54 × 25 мм, оси через 80 и 60 мм, колея ≈ 175 мм, шарниры на 40 мм выше оси колеса. **Масса (0,45 кг) и обороты моторов (150 об/мин) — оценки, их нужно измерить.**
+
+## Грунты (модель Беккера–Вонга)
+
+| Грунт | Параметры | Источник |
+|---|---|---|
+| Марсианский симулянт M90 | c = 2 кПа, φ = 35°, n = 1,3, kc = 572,1, kφ = 4915,3, K = 2,54 см | arXiv 2606.06790, табл. 2 |
+| Лунный реголит | kc = 1,4, kφ = 820, n = 1, c = 0,17 кПа, φ = 35°, K = 1,78 см | Lunar Sourcebook, табл. 9.14 (как в демо Curiosity в Chrono) |
+| Сухой песок | n = 1,1, kc = 0,99, kφ = 1528,43, c = 1,04 кПа, φ = 28° | Wong, «Theory of Ground Vehicles» |
+| Рыхлый песок («Troy», дрифт) | kc = 0,025, kφ = 50, n = 0,6, c = 25 Па, φ = 28° | arXiv 2512.05008, табл. 3.1 |
+
+Модуль сдвига K в статьях измерен для колёс в десятки сантиметров. С таким K модель говорит, что ровер с колесом 54 мм почти не едет (проблема масштаба). Поэтому по умолчанию K уменьшен по подобию в r / 0,25 м — это **допущение модели**, оно отключается в интерфейсе.
+
+## Сборка
+
+```bash
+python build.py          # → rover_simulator.html
+python tools/pack_stl.py <папка со STL Papaya Mini> rover_mesh.js
+```
+
+Всё в этом репозитории — **моделирование, а не эксперимент**.

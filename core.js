@@ -1,4 +1,12 @@
-// ===== ROVER PHYSICS CORE v2 (Rapier) — shared by the page and the Node test =====
+// ===== ROVER PHYSICS CORE v3 (Rapier) — shared by the page and the Node test =====
+// v3: deformable soils use the Bekker–Wong / Janosi–Hanamoto terramechanics model (closed form for a rigid wheel):
+//   static sinkage   z0 = [3W / ((3−n)·k·b·√D)]^(2/(2n+1)),  k = kc/b + kφ        (Bekker)
+//   slip-sinkage     z  = z0·(1 + ks·s)                                         (model assumption, ks per soil)
+//   compaction drag  Rc = b·k·z^(n+1)/(n+1)                                     (Bekker)
+//   contact length   ℓ  = r·arccos(1 − z/r),  A = b·ℓ
+//   thrust           H  = (A·c·(1+2h/b) + W·tgφ·(1 + 0.64·(h/b)·arctg(b/h)))·[1 − K/(sℓ)·(1 − e^(−sℓ/K))]
+//                         (Bekker; grouser factors for lug height h; Janosi–Hanamoto slip function)
+// hard surfaces (tile, carpet, …) keep the Coulomb model: friction μ, rolling resistance c0.
 // Uphill = +x. The slope is made by tilting gravity: g = (-g sinθ, -g cosθ, 0),
 // so distance along the slope is simply the x coordinate.
 // Soil model (simplified, per wheel):
@@ -8,6 +16,18 @@
 //   traction grows with slip (Janosi–Hanamoto): F ≤ μ·N·(1 − e^(−s/s0)), so a soft soil needs some slip to pull.
 const SOIL_DEFAULT = { mu: 0.55, c0: 0.08, z1: 0, k: 0, s0: 0.02 };
 function soilAt(P, x) { return P.trap && x >= P.trap.x1 && x <= P.trap.x2 ? P.trap.soil : P.soil; }
+// ---- Bekker–Wong helpers (SI units: kc in N/m^(n+1), kφ in N/m^(n+2), c in Pa, K in m) ----
+function bkK(bk, b) { return bk.kc / b + bk.kp; }
+function bkSink(bk, W, r, b) { const n = bk.n, k = bkK(bk, b); return Math.pow(3 * Math.max(0, W) / ((3 - n) * k * b * Math.sqrt(2 * r)), 2 / (2 * n + 1)); }
+function bkRc(bk, z, b) { const n = bk.n; return b * bkK(bk, b) * Math.pow(Math.max(0, z), n + 1) / (n + 1); }
+function bkLen(z, r) { return r * Math.acos(Math.max(-1, 1 - Math.min(z, 0.9 * r) / r)); }
+function bkH0(bk, W, z, r, b, h) { // Mohr–Coulomb thrust limit of the contact patch, with lug (grouser) factors
+  const A = b * bkLen(z, r), hb = h > 0 ? h / b : 0;
+  return A * bk.c * (1 + 2 * hb) + Math.max(0, W) * Math.tan(bk.phi * Math.PI / 180) * (1 + (h > 0 ? 0.64 * hb * Math.atan(b / h) : 0));
+}
+function bkSlipF(bk, s, z, r) { const l = Math.max(1e-5, bkLen(z, r)), x = Math.max(1e-6, Math.abs(s)) * l / (bk.K * (bk.kScale || 1)); return 1 - (1 - Math.exp(-x)) / x; }
+// thrust coefficient H/W at slip s (what the wheel can push with, per newton of load)
+function bkMu(bk, W, s, r, b, h, z) { if (z === undefined) z = Math.min(0.7 * r, bkSink(bk, W, r, b) * (1 + (bk.ks || 0) * Math.max(0, s))); return W > 1e-4 ? bkH0(bk, W, z, r, b, h) * bkSlipF(bk, s, z, r) / W : 0; }
 function sinkC(soil, z, r) { const a = Math.acos(Math.max(-1, 1 - Math.min(z, 0.7 * r) / r)); return soil.c0 + Math.tan(a / 2); }
 
 function createSim(R, P) {
@@ -26,7 +46,7 @@ function createSim(R, P) {
   const gb = world.createRigidBody(R.RigidBodyDesc.fixed());
   const segs = P.trap ? [[-12, P.trap.x1, P.soil], [P.trap.x1, P.trap.x2, P.trap.soil], [P.trap.x2, 28, P.soil]] : [[-12, 28, P.soil]];
   for (const [a, b, s] of segs) world.createCollider(R.ColliderDesc.cuboid((b - a) / 2, 0.05, 2).setTranslation((a + b) / 2, -0.05, 0)
-    .setFriction(s.mu).setFrictionCombineRule(MUL).setCollisionGroups(groundGroups), gb);
+    .setFriction(s.bk ? 1 : s.mu).setFrictionCombineRule(MUL).setCollisionGroups(groundGroups), gb);
   const rocks = [], rockH = new Set();
   let seed = P.seed || 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -38,10 +58,11 @@ function createSim(R, P) {
   }
 
   // geometry (m)
-  const r = P.r, a = P.base, tr = P.track / 2, ww = P.wheelW;
+  const r = P.r, tr = P.track / 2, ww = P.wheelW;
+  const aF = P.baseF || P.base, aR = P.baseR || P.base;   // front→middle and middle→rear axle spacing
   const mW = 0.015, mRock = 0.02, mBog = 0.015;
   const mBody = Math.max(0.05, P.mass - 6 * mW - 2 * mRock - 2 * mBog);
-  const pivY = r + 0.035, bogY = r + 0.018;
+  const pivY = r + (P.pivH || 0.035), bogY = r + (P.bogH || 0.018);
   const y0 = 0.002;
   const dyn = (x, y, z, Iz) => {
     const d = R.RigidBodyDesc.dynamic().setTranslation(x, y + y0, z).setCanSleep(false).setLinearDamping(0).setAngularDamping(0);
@@ -49,7 +70,8 @@ function createSim(R, P) {
     return world.createRigidBody(d);
   };
 
-  const body = dyn(0.0, pivY + 0.01, 0);
+  const bX = P.rockX !== undefined ? P.rockX : 0;   // body (centre of mass) sits above the rocker pivot
+  const body = dyn(bX, pivY + 0.01, 0);
   world.createCollider(R.ColliderDesc.cuboid(0.08, 0.02, 0.045).setMass(mBody).setCollisionGroups(ROVER), body);
 
   const wheels = [], arms = [];
@@ -65,29 +87,29 @@ function createSim(R, P) {
   }
   for (const side of [-1, 1]) {
     const z = side * tr;
-    const rp = { x: 0.015, y: pivY, z };
+    const rp = { x: P.rockX !== undefined ? P.rockX : 0.015, y: pivY, z };
     const rk = dyn(rp.x, rp.y, rp.z);
     world.createCollider(R.ColliderDesc.cuboid(0.04, 0.005, 0.004).setMass(mRock).setCollisionGroups(0x00040000), rk);
-    const jr = R.JointData.revolute({ x: rp.x, y: rp.y - (pivY + 0.01), z }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    const jr = R.JointData.revolute({ x: rp.x - bX, y: rp.y - (pivY + 0.01), z }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
     jr.limitsEnabled = true; jr.limits = [-0.6, 0.6];
     world.createImpulseJoint(jr, body, rk, true);
-    const bp = { x: -a / 2, y: bogY, z };
+    const bp = { x: -aR / 2, y: bogY, z };
     const bg = dyn(bp.x, bp.y, bp.z);
     world.createCollider(R.ColliderDesc.cuboid(0.035, 0.004, 0.004).setMass(mBog).setCollisionGroups(0x00040000), bg);
     const jb = R.JointData.revolute({ x: bp.x - rp.x, y: bp.y - rp.y, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
     jb.limitsEnabled = true; jb.limits = [-0.7, 0.7];
     world.createImpulseJoint(jb, rk, bg, true);
-    wheelAt(rk, rp, a, r, z);
+    wheelAt(rk, rp, aF, r, z);
     wheelAt(bg, bp, 0, r, z);
-    wheelAt(bg, bp, -a, r, z);
+    wheelAt(bg, bp, -aR, r, z);
     arms.push({ rk, bg, rp, bp, side });
   }
   // differential bar (as on Curiosity / Perseverance): a see-saw beam on top of the body turning about
   // the fore-aft X axis; vertical rods link its ends to forward levers on the rockers
-  const NC = 0x00040000, lev = 0.03, hb = pivY + 0.045, rodL = hb - pivY, bx = 0.015 + lev;
+  const NC = 0x00040000, lev = 0.03, hb = pivY + 0.045, rodL = hb - pivY, bx = (P.rockX !== undefined ? P.rockX : 0.015) + lev;
   const bar = dyn(bx, hb, 0);
   world.createCollider(R.ColliderDesc.cuboid(0.004, 0.003, tr).setMass(0.006).setCollisionGroups(NC), bar);
-  world.createImpulseJoint(R.JointData.revolute({ x: bx, y: hb - (pivY + 0.01), z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }), body, bar, true);
+  world.createImpulseJoint(R.JointData.revolute({ x: bx - bX, y: hb - (pivY + 0.01), z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }), body, bar, true);
   const rods = [];
   for (const A of arms) {
     const z = A.side * tr;
@@ -141,9 +163,10 @@ function stepSim(S, drive = true) {
     // rolling resistance of this wheel from its load (previous step) and sinkage, against its motion
     const vx = w.b.linvel().x;
     const soil = soilAt(P, w.b.translation().x);
-    w.c = w.rock ? 0.02 : sinkC(soil, w.z, P.r);
+    const Frmax = w.rock ? 0.02 * w.Nf : soil.bk ? bkRc(soil.bk, w.z, P.wheelW) : sinkC(soil, w.z, P.r) * w.Nf;
+    w.c = w.Nf > 1e-3 ? Frmax / w.Nf : 0;
     // Coulomb-like resistance, clamped so one step never reverses the wheel's motion (stable explicit scheme)
-    const Fr = Math.sign(vx) * Math.min(w.c * w.Nf, (P.mass / 6) * Math.abs(vx) / P.dt);
+    const Fr = Math.sign(vx) * Math.min(Frmax, (P.mass / 6) * Math.abs(vx) / P.dt);
     w.b.addForce({ x: -Fr, y: 0, z: 0 }, true);
     Prol += Fr * vx;
   }
@@ -169,10 +192,12 @@ function stepSim(S, drive = true) {
     // slip-dependent traction (Janosi–Hanamoto): wheel friction factor 1 − e^(−s/s0); kept while standing still
     if (Math.abs(vs) > 0.003 || Math.abs(w.vx) > 0.003) {
       w.sf += (Math.abs(w.s) - w.sf) * Math.min(1, P.dt / 0.06);
-      w.fac = rock ? 1 : Math.max(0.08, 1 - Math.exp(-w.sf / (soil.s0 || 0.02)));
+      w.fac = rock ? 1 : soil.bk ? Math.max(0.03, bkMu(soil.bk, w.Nf, w.sf, P.r, P.wheelW, P.lug || 0, w.z))
+        : Math.max(0.08, 1 - Math.exp(-w.sf / (soil.s0 || 0.02)));
       w.col.setFriction(w.fac);
     }
-    const zt = rock ? 0 : Math.min(0.7 * P.r, soil.z1 * w.Nf * (1 + soil.k * Math.max(0, w.s)));
+    const zt = rock ? 0 : soil.bk ? Math.min(0.7 * P.r, bkSink(soil.bk, w.Nf, P.r, P.wheelW) * (1 + (soil.bk.ks || 0) * Math.max(0, w.s)))
+      : Math.min(0.7 * P.r, soil.z1 * w.Nf * (1 + soil.k * Math.max(0, w.s)));
     const L = P.r;
     if (zt > w.z) w.z += (zt - w.z) * Math.min(1, Math.abs(vs) * P.dt / L);   // digging: the rim must turn
     else w.z += (zt - w.z) * Math.min(1, (Math.abs(w.vx) * P.dt + (rock ? 0.002 : 0)) / L); // back up only on fresh soil
@@ -214,6 +239,19 @@ function runTrial(R, P, seconds) {
 }
 // Theory for a quasi-static climb: per-wheel load N = m g cosθ / 6, static sinkage, c_eff = c0 + tg(α/2)
 const THEORY = (P, soil = P.soil || SOIL_DEFAULT) => {
+  if (soil.bk) { // Bekker–Wong: quasi-static climb, W = m g cosθ / 6 per wheel
+    const bk = soil.bk, b = P.wheelW, h = P.lug || 0, Wt = t => P.mass * P.g * Math.cos(t) / 6;
+    const zt = t => Math.min(0.7 * P.r, bkSink(bk, Wt(t), P.r, b));
+    const Rc = t => bkRc(bk, zt(t), b), Hs = (t, s) => bkH0(bk, Wt(t), zt(t), P.r, b, h) * bkSlipF(bk, s, zt(t), P.r);
+    const solve = f => { if (f(0) <= 0) return 0; let lo = 0, hi = Math.PI / 2 - 1e-6; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; f(m) > 0 ? lo = m : hi = m; } return lo * 180 / Math.PI; };
+    const tr = solve(t => 6 * (Hs(t, 1) - Rc(t)) - P.mass * P.g * Math.sin(t));        // thrust at full slip (upper bound)
+    const tr30 = solve(t => 6 * (Hs(t, 0.3) - Rc(t)) - P.mass * P.g * Math.sin(t));    // with 30 % slip
+    const Fm = 6 * P.tauS * P.duty / P.r;
+    const mot = solve(t => Fm - P.mass * P.g * Math.sin(t) - 6 * Rc(t));
+    const t0 = P.angle * Math.PI / 180, W0 = Wt(t0);
+    return { bk: true, traction: tr30, traction30: tr30, tractionFull: tr, torque: mot >= 89.9 ? 90 : mot, limit: Math.min(tr30, mot), c: W0 > 0 ? Rc(t0) / W0 : 0, z: zt(t0),
+      W: W0, Rc: Rc(t0), H0: bkH0(bk, W0, zt(t0), P.r, b, h), l: bkLen(zt(t0), P.r), kEff: bkK(bk, b), Keff: bk.K * (bk.kScale || 1), mu30: W0 > 0 ? Hs(t0, 0.3) / W0 : 0 };
+  }
   const ceff = th => sinkC(soil, soil.z1 * P.mass * P.g * Math.cos(th) / 6, P.r);
   const solve = f => { if (f(0) <= 0) return 0; let lo = 0, hi = Math.PI / 2 - 1e-6; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; f(m) > 0 ? lo = m : hi = m; } return lo * 180 / Math.PI; };
   const tr = solve(t => soil.mu * Math.cos(t) - Math.sin(t) - ceff(t) * Math.cos(t));               // tgθ = μ − c
@@ -222,4 +260,4 @@ const THEORY = (P, soil = P.soil || SOIL_DEFAULT) => {
   const t0 = P.angle * Math.PI / 180;
   return { traction: tr, torque: mot >= 89.9 ? 90 : mot, limit: Math.min(tr, mot), c: ceff(t0), z: Math.min(0.7 * P.r, soil.z1 * P.mass * P.g * Math.cos(t0) / 6) };
 };
-if (typeof module !== 'undefined') module.exports = { createSim, stepSim, runTrial, THEORY, sinkC, soilAt };
+if (typeof module !== 'undefined') module.exports = { createSim, stepSim, runTrial, THEORY, sinkC, soilAt, bkMu, bkSink };

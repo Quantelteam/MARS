@@ -147,7 +147,9 @@ button{cursor:pointer}
 .eq{display:grid;gap:8px;font-size:15px}
 .eq div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed var(--line);padding-bottom:6px}
 .eq em{font-style:italic;font-family:"Times New Roman",Georgia,serif;font-size:17px}
-.eq b{font-family:"JetBrains Mono",monospace;font-weight:600;white-space:nowrap}
+.eq b{font-family:"JetBrains Mono",monospace;font-weight:600;white-space:nowrap;text-align:right}
+.eq span{min-width:0;overflow-wrap:anywhere}
+@media (max-width:720px){.eq b{white-space:normal;max-width:45%}}
 .eq .res b{color:var(--mars2)}
 .pl dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:0;font-size:14px}
 .pl dt{color:var(--mute)}.pl dd{margin:0;text-align:right;font-family:"JetBrains Mono",monospace;font-size:13.5px}
@@ -250,24 +252,30 @@ const PLANETS = {
     sky: ['#000000', '#05050a', '#101018'], fog: 0x000000, sun: [0xffffff, 3.4], hemi: [0x8090a0, 0x101010, 0.18], drag: 0, stars: true,
     info: [['Давление у поверхности', 'практически вакуум'], ['Температура поверхности', 'от −170 до +120 °C'], ['Сутки', '≈ 29,5 земных суток'], ['Атмосфера', 'нет']] },
 };
-// mu, c0, z1 (mm of sinkage at 1 N load), k (slip-sinkage), s0 (slip for 63 % of full traction)
+// Hard surfaces: Coulomb model — mu, c0, z1 (mm of sinkage at 1 N), k (slip-sinkage), s0.
+// Deformable soils: bk = Bekker–Wong set — kc [kN/m^(n+1)], kp = kφ [kN/m^(n+2)], n, c [kPa], phi [°], K [mm], ks (slip-sinkage, model assumption)
+const BK_M90 = { kc: 572.1, kp: 4915.3, n: 1.3, c: 2.0, phi: 35, K: 25.4, ks: 1 };
+const BK_LOOSE = { kc: 0.025, kp: 50, n: 0.6, c: 0.025, phi: 28, K: 25.4, ks: 1.5 };
+const BK_LUNAR = { kc: 1.4, kp: 820, n: 1, c: 0.17, phi: 35, K: 17.8, ks: 1 };
+const BK_SAND = { kc: 0.99, kp: 1528.43, n: 1.1, c: 1.04, phi: 28, K: 15, ks: 1 };
+const SRC_K = ' K в статьях измерен для больших колёс; для колеса Ø54 мм он уменьшен по подобию (см. «Грунт: Беккер–Вонг»).';
 const SOILS = {
   tile:   { n: 'Кафель', mu: 0.30, c0: 0.03, z1: 0, k: 0, s0: 0.02, col: '#b9c3cc', tex: 'tile', dust: 0, src: 'Допущение (не измерено).' },
   carpet: { n: 'Ковёр', mu: 0.55, c0: 0.08, z1: 0, k: 0, s0: 0.03, col: '#8a4a3a', tex: 'noise', dust: 0, src: 'Допущение (не измерено).' },
   grass:  { n: 'Газон искусственный', mu: 0.45, c0: 0.06, z1: 0.8, k: 0.5, s0: 0.05, col: '#4f8a3c', tex: 'grass', dust: 0.15, src: 'Допущение (не измерено).' },
-  sand:   { n: 'Сухой песок', mu: 0.60, c0: 0.03, z1: 3, k: 1.5, s0: 0.10, col: '#d7b97c', tex: 'sand', dust: 1, src: 'μ ≈ tg 31° (типичный угол трения сухого песка); погружение — оценка.' },
+  sand:   { n: 'Сухой песок', mu: 0.60, c0: 0.03, z1: 3, k: 1.5, s0: 0.10, bk: BK_SAND, col: '#d7b97c', tex: 'sand', dust: 1, src: 'Беккер–Вонг: сухой песок LLL (Wong, «Theory of Ground Vehicles»): n = 1,1, kc = 0,99, kφ = 1528,43, c = 1,04 кПа, φ = 28°; K = 1,5 см (arXiv 2606.06790, табл. 2).' + SRC_K },
   ice:    { n: 'Лёд', mu: 0.10, c0: 0.02, z1: 0, k: 0, s0: 0.02, col: '#cfe6f2', tex: 'ice', dust: 0, src: 'Допущение (не измерено).' },
   rubber: { n: 'Резиновый коврик', mu: 0.90, c0: 0.05, z1: 0, k: 0, s0: 0.02, col: '#2f3236', tex: 'noise', dust: 0, src: 'Допущение (не измерено).' },
-  marsDense: { n: 'Реголит плотный (равнины Spirit / Opportunity)', mu: 0.66, c0: 0.03, z1: 2.5, k: 1, s0: 0.08, col: '#b5653a', tex: 'sand', dust: 0.8,
-    src: 'Траншеи колёс Spirit и Opportunity: угол внутреннего трения 30–37°, сцепление 0–2 кПа (Sullivan et al., 2011). μ ≈ tg 33,5°.' },
-  marsDrift: { n: 'Рыхлый дрифт (наносы пыли)', mu: 0.36, c0: 0.03, z1: 3, k: 1.2, s0: 0.10, col: '#c98a5e', tex: 'sand', dust: 1.4,
-    src: 'Viking, «дрифт»: угол трения 15,6–20,4°, сцепление 0–3,7 кПа (NASA NTRS 20200003046). μ ≈ tg 20°.' },
-  troy:   { n: 'Рыхлый сульфатный песок под коркой («Troy»)', mu: 0.40, c0: 0.03, z1: 7, k: 2.2, s0: 0.14, col: '#e3c9a0', tex: 'sand', dust: 1.6,
-    src: 'В 2009 г. Spirit пробил корку в месте «Troy» и увяз в рыхлом сульфатном песке; буксование превышало 99 %. Параметры — иллюстративная оценка.' },
-  moon:   { n: 'Лунный реголит', mu: 0.84, c0: 0.03, z1: 6, k: 1.5, s0: 0.08, col: '#8d8d8d', tex: 'sand', dust: 1.2,
-    src: 'Apollo / Луноход: угол трения 30–50°, сцепление 0,1–1 кПа у поверхности. μ ≈ tg 40°.' },
-  moonLoose: { n: 'Рыхлый склон кратера', mu: 0.62, c0: 0.03, z1: 12, k: 2, s0: 0.12, col: '#a3a3a3', tex: 'sand', dust: 1.5,
-    src: 'Нижняя граница угла трения лунного грунта ≈ 30–32°; погружение — оценка.' },
+  marsDense: { n: 'Марсианский песок M90 (симулянт)', mu: 0.66, c0: 0.03, z1: 2.5, k: 1, s0: 0.08, bk: BK_M90, col: '#b5653a', tex: 'sand', dust: 0.8,
+    src: 'Беккер–Вонг, симулянт M90: c = 2 кПа, φ = 35°, n = 1,3, kc = 572,1, kφ = 4915,3, K = 2,54 см (arXiv 2606.06790, табл. 2). Для сравнения: в траншеях Spirit и Opportunity φ = 30–37°, c = 0–2 кПа (Sullivan et al., 2011).' + SRC_K },
+  marsDrift: { n: 'Рыхлый дрифт (наносы пыли)', mu: 0.36, c0: 0.03, z1: 3, k: 1.2, s0: 0.10, bk: { ...BK_LOOSE, ks: 1 }, col: '#c98a5e', tex: 'sand', dust: 1.4,
+    src: 'Беккер–Вонг, рыхлый сухой песок: kc = 0,025, kφ = 50, n = 0,6, c = 25 Па, φ = 28° (arXiv 2512.05008, табл. 3.1; K взят как у M90 — допущение). Viking, «дрифт»: φ = 15,6–20,4° (NASA NTRS 20200003046).' + SRC_K },
+  troy:   { n: 'Рыхлый сульфатный песок под коркой («Troy»)', mu: 0.40, c0: 0.03, z1: 7, k: 2.2, s0: 0.14, bk: BK_LOOSE, col: '#e3c9a0', tex: 'sand', dust: 1.6,
+    src: 'В 2009 г. Spirit пробил корку в месте «Troy» и увяз в рыхлом сульфатном песке; буксование превышало 99 %. Модель: рыхлый песок (arXiv 2512.05008) с усиленным самозакапыванием ks = 1,5 — иллюстрация, не измерение.' },
+  moon:   { n: 'Лунный реголит (Lunar Sourcebook)', mu: 0.84, c0: 0.03, z1: 6, k: 1.5, s0: 0.08, bk: BK_LUNAR, col: '#8d8d8d', tex: 'sand', dust: 1.2,
+    src: 'Беккер–Вонг, Lunar Sourcebook, табл. 9.14: kc = 1,4, kφ = 820, n = 1, c = 0,17 кПа, φ = 35°, K = 1,78 см. Тот же набор — в демо ровера Curiosity в Project Chrono (arXiv 2610.30080).' + SRC_K },
+  moonLoose: { n: 'Рыхлый склон кратера', mu: 0.62, c0: 0.03, z1: 12, k: 2, s0: 0.12, bk: { ...BK_LUNAR, kp: 410, c: 0.05, phi: 30, ks: 2 }, col: '#a3a3a3', tex: 'sand', dust: 1.5,
+    src: 'Lunar Sourcebook, но рыхлее: kφ уменьшен вдвое, c = 0,05 кПа, φ = 30° (нижняя граница для лунного грунта), ks = 2. Это допущение, а не измерение.' },
 };
 
 // ======================= PARAMETERS =======================
@@ -279,21 +287,35 @@ const DEF = [
     ['tmax', 'Лимит времени заезда', 'с', 3, 60, 1, 25],
   ]],
   ['Грунт', [
-    ['mu', 'Трение колесо–грунт μ', '', 0.02, 1.2, 0.01, 0.55, 'наклонная плоскость: μ = tg θ₀; для грунта μ ≈ tg φ'],
+    ['mu', 'Кулон: трение колесо–грунт μ', '', 0.02, 1.2, 0.01, 0.55, 'наклонная плоскость: μ = tg θ₀; для грунта μ ≈ tg φ'],
     ['c0', 'Сопротивление качению на твёрдом c₀', '', 0, 0.4, 0.005, 0.08, 'c₀ = F/(m·g), тянуть динамометром'],
     ['z1mm', 'Рыхлость: погружение при нагрузке 1 Н', 'мм', 0, 15, 0.1, 0, '0 — твёрдая поверхность'],
     ['kss', 'Самозакапывание k (погружение × (1 + k·s))', '', 0, 4, 0.1, 0],
     ['s0', 'Буксование для полной тяги s₀', '', 0.01, 0.3, 0.01, 0.03, 'тяга = μN(1 − e^(−s/s₀)); рыхлый грунт — больше'],
+  ]],
+  ['Грунт: деформируемый (модель Беккера–Вонга)', [
+    ['bkOn', 'Модель грунта: 0 — Кулон, 1 — Беккер–Вонг', '', 0, 1, 1, 0, 'ставится сама при выборе готового грунта'],
+    ['bkc', 'Модуль сцепления kc', 'кН/м^(n+1)', 0, 1000, 0.01, 572.1, 'p = (kc/b + kφ)·zⁿ — давление под колесом'],
+    ['bkp', 'Модуль трения kφ', 'кН/м^(n+2)', 1, 10000, 0.1, 4915.3],
+    ['bkn', 'Показатель погружения n', '', 0.3, 2, 0.01, 1.3],
+    ['bkcoh', 'Сцепление (когезия) c', 'кПа', 0, 5, 0.01, 2],
+    ['bkphi', 'Угол внутреннего трения φ', '°', 10, 50, 0.1, 35],
+    ['bkK', 'Модуль сдвига K (из статьи)', 'мм', 1, 60, 0.1, 25.4, 'τ = (c + σ·tg φ)(1 − e^(−j/K))'],
+    ['bkSim', 'K по подобию колеса: 1 — да (K·r/0,25 м), 0 — как в статье', '', 0, 1, 1, 1, 'при 0 теория предсказывает, что маленький ровер почти не едет: проблема масштаба'],
+    ['bkks', 'Самозакапывание ks (z = z₀·(1 + ks·s))', '', 0, 4, 0.1, 1, 'допущение модели'],
   ]],
   ['Ловушка: участок другого грунта', [
     ['trapX', 'Начало участка', 'м', 0.1, 4, 0.05, 0.4],
     ['trapL', 'Длина участка', 'м', 0.1, 3, 0.05, 0.5],
   ]],
   ['Ровер', [
-    ['mass', 'Масса ровера m', 'кг', 0.2, 3, 0.01, 0.6, 'взвесить на весах'],
-    ['rmm', 'Радиус колеса r', 'мм', 12, 60, 0.5, 25],
-    ['basemm', 'Расстояние между осями', 'мм', 40, 120, 1, 65],
-    ['trackmm', 'Колея (между бортами)', 'мм', 80, 220, 1, 130],
+    ['mass', 'Масса ровера m', 'кг', 0.2, 3, 0.01, 0.45, 'оценка! взвесить на весах'],
+    ['rmm', 'Радиус колеса r', 'мм', 12, 60, 0.5, 27, 'CAD Papaya Mini: шина Ø54 мм'],
+    ['wmm', 'Ширина колеса b', 'мм', 8, 60, 0.5, 25, 'CAD: 25 мм'],
+    ['lugmm', 'Высота грунтозацепов h', 'мм', 0, 8, 0.5, 2, 'оценка по фото шины'],
+    ['baseFmm', 'Ось передняя → средняя', 'мм', 30, 150, 1, 80, 'CAD: 80 мм'],
+    ['baseRmm', 'Ось средняя → задняя', 'мм', 30, 150, 1, 60, 'CAD: 60 мм'],
+    ['trackmm', 'Колея (между центрами колёс)', 'мм', 80, 260, 1, 175, 'CAD: ≈ 175 мм'],
     ['cap', 'Ёмкость батареи', 'мА·ч', 200, 6000, 50, 2000],
   ]],
   ['Моторы (6 × N20 с редуктором)', [
@@ -320,19 +342,25 @@ const DEF = [
   ]],
 ];
 const LIVE = new Set(['duty', 'speed']);
-const SOILKEYS = ['mu', 'c0', 'z1mm', 'kss', 's0'];
+const SOILKEYS = ['mu', 'c0', 'z1mm', 'kss', 's0', 'bkOn', 'bkc', 'bkp', 'bkn', 'bkcoh', 'bkphi', 'bkK', 'bkks'];
 const V = {}; DEF.forEach(([, a]) => a.forEach(p => V[p[0]] = p[6]));
 let planet = 'earth', surf = 'carpet', trapSurf = 'none';
-try { const s = JSON.parse(localStorage.getItem('roverSim2') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
-const save = () => { try { localStorage.setItem('roverSim2', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
-const soilOf = k => ({ mu: SOILS[k].mu, c0: SOILS[k].c0, z1: SOILS[k].z1 / 1000, k: SOILS[k].k, s0: SOILS[k].s0 });
+try { const s = JSON.parse(localStorage.getItem('roverSim3') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
+const save = () => { try { localStorage.setItem('roverSim3', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
+const bkSI = (b, kScale) => ({ kc: b.kc * 1e3, kp: b.kp * 1e3, n: b.n, c: b.c * 1e3, phi: b.phi, K: b.K / 1000, ks: b.ks, kScale });
+const kScaleOf = v => v.bkSim ? (v.rmm / 1000) / 0.25 : 1;
+const soilOf = (k, v = V) => ({ mu: SOILS[k].mu, c0: SOILS[k].c0, z1: SOILS[k].z1 / 1000, k: SOILS[k].k, s0: SOILS[k].s0, bk: SOILS[k].bk ? bkSI(SOILS[k].bk, kScaleOf(v)) : null });
 
 function physP(over = {}) {
   const v = { ...V, ...over };
   return { g: v.g, angle: v.angle, dt: 1 / v.hz, iters: v.iters, mass: v.mass, r: v.rmm / 1000,
-    soil: { mu: v.mu, c0: v.c0, z1: v.z1mm / 1000, k: v.kss, s0: v.s0 },
-    trap: trapSurf !== 'none' && SOILS[trapSurf] ? { x1: v.trapX, x2: v.trapX + v.trapL, soil: soilOf(trapSurf) } : null,
-    base: v.basemm / 1000, track: v.trackmm / 1000, wheelW: Math.max(0.012, v.rmm / 1000 * 0.72), tauS: v.tauS, rpm: v.rpm,
+    soil: { mu: v.mu, c0: v.c0, z1: v.z1mm / 1000, k: v.kss, s0: v.s0,
+      bk: v.bkOn ? bkSI({ kc: v.bkc, kp: v.bkp, n: v.bkn, c: v.bkcoh, phi: v.bkphi, K: v.bkK, ks: v.bkks }, kScaleOf(v)) : null },
+    trap: trapSurf !== 'none' && SOILS[trapSurf] ? { x1: v.trapX, x2: v.trapX + v.trapL, soil: soilOf(trapSurf, v) } : null,
+    // Papaya Pathfinder Mini (CAD): rocker pivot 19,5 mm ahead of the middle axle; rocker and bogie pivots 40 mm above the axles
+    base: (v.baseFmm + v.baseRmm) / 2000, baseF: v.baseFmm / 1000, baseR: v.baseRmm / 1000, rockX: (v.baseFmm / 1000) * 0.244,   // CAD: rocker pivot y = 15, middle axle y = 34,5 mm
+    pivH: 0.040 * v.rmm / 27, bogH: 0.040 * v.rmm / 27, lug: v.lugmm / 1000,
+    track: v.trackmm / 1000, wheelW: v.wmm / 1000, tauS: v.tauS, rpm: v.rpm,
     Is: v.Is, I0: v.I0, Iel: v.Iel, U: v.U, duty: v.duty / 100, Ig: v.Ig * 1e-4, acc: v.acc, settle: 0.5,
     rocks: v.rocks, rockH: v.rockH / 1000, rockGap: v.rockGap / 1000, seed: v.seed, goal: v.goal };
 }
@@ -351,7 +379,7 @@ function soilOptions(sel, withNone) {
 }
 function buildRack() {
   rack.innerHTML = DEF.map(([title, ps], gi) => `<details ${gi < 3 ? 'open' : ''}><summary>${title}</summary><div class="body">
-    ${gi === 1 ? `<label class="sel">Готовый грунт<select id="pSurf"></select></label><div class="src" id="pSrc"></div>` : ''}
+    ${gi === 1 ? `<label class="sel">Готовый грунт<select id="pSurf"></select></label><div class="src" id="pModel"></div><div class="src" id="pSrc"></div>` : ''}
     ${gi === 2 ? `<label class="sel">Грунт участка<select id="pTrap"></select></label><div class="src">Как у Spirit: ровер едет по плотному грунту и попадает на рыхлый участок.</div>` : ''}
     ${ps.map(([id, lab, unit, mn, mx, st, , hint]) => `<div class="prm"><label for="r_${id}"><span>${lab}</span><span>${unit}</span></label>
       <div class="row"><input type="range" id="r_${id}" min="${mn}" max="${mx}" step="${st}"><input type="number" id="n_${id}" min="${mn}" max="${mx}" step="${st}" aria-label="${lab}"></div>
@@ -368,13 +396,17 @@ function buildRack() {
 }
 function setSoil(k) {
   surf = k; if (!SOILS[k]) return;
-  const s = SOILS[k]; V.mu = s.mu; V.c0 = s.c0; V.z1mm = s.z1; V.kss = s.k; V.s0 = s.s0; syncRack();
+  const s = SOILS[k]; V.mu = s.mu; V.c0 = s.c0; V.z1mm = s.z1; V.kss = s.k; V.s0 = s.s0; V.bkOn = s.bk ? 1 : 0;
+  if (s.bk) { V.bkc = s.bk.kc; V.bkp = s.bk.kp; V.bkn = s.bk.n; V.bkcoh = s.bk.c; V.bkphi = s.bk.phi; V.bkK = s.bk.K; V.bkks = s.bk.ks; }
+  syncRack();
 }
 function syncRack(skip) {
   DEF.forEach(([, a]) => a.forEach(([id]) => { if (id !== skip) $('r_' + id).value = V[id]; $('n_' + id).value = V[id]; }));
   $('pSurf').innerHTML = soilOptions(); $('pSurf').value = SOILS[surf] ? surf : 'custom';
   $('pTrap').innerHTML = soilOptions(null, true); $('pTrap').value = SOILS[trapSurf] ? trapSurf : 'none';
   $('pSrc').textContent = SOILS[surf] ? SOILS[surf].src : 'Свои значения.';
+  $('pModel').innerHTML = V.bkOn ? '<b style="color:var(--cy)">Модель: Беккер–Вонг</b> (деформируемый грунт, как Chrono SCM). Параметры — в разделе ниже; μ, c₀, z₁, s₀ здесь не используются.'
+    : '<b style="color:var(--mars2)">Модель: Кулон</b> (твёрдая поверхность): трение μ, сопротивление качению c₀.';
   document.querySelectorAll('[data-planet]').forEach(b => b.setAttribute('aria-pressed', b.dataset.planet === planet));
 }
 function setPlanet(p, quiet) {
@@ -457,7 +489,28 @@ const M = {
   tread: new THREE.MeshStandardMaterial({ color: 0x55595f, roughness: 0.6, metalness: 0.6 }),
   mars: new THREE.MeshStandardMaterial({ color: 0xee7a40, roughness: 0.4, emissive: 0x3a1206 }),
   rock: new THREE.MeshStandardMaterial({ color: 0x7a5a48, roughness: 0.95, flatShading: true }),
+  print: new THREE.MeshStandardMaterial({ color: 0xf08a3c, roughness: 0.62, metalness: 0.0 }),   // PETG/PLA print (papaya orange)
+  print2: new THREE.MeshStandardMaterial({ color: 0x3b3f46, roughness: 0.6, metalness: 0.0 }),
+  tpu: new THREE.MeshStandardMaterial({ color: 0x24272b, roughness: 0.92, metalness: 0.0 }),       // TPU tyres
+  lipo: new THREE.MeshStandardMaterial({ color: 0x2a4f8a, roughness: 0.45, metalness: 0.2 }),
+  pcb: new THREE.MeshStandardMaterial({ color: 0x1f2a24, roughness: 0.5, metalness: 0.3 }),
+  pcb2: new THREE.MeshStandardMaterial({ color: 0x2c6b3f, roughness: 0.5, metalness: 0.2 }),
 };
+// ---- CAD mesh decoding (ROVER_MESH: int16 positions in 0,01 mm + uint16 triangles) ----
+const _meshCache = new Map();
+function cadGeo(name, mirror, map, key) {
+  const ck = name + (mirror ? 'M' : '') + '@' + map.toString().length + ':' + key.toFixed(4) + ':' + (map.tag || '');
+  if (_meshCache.has(ck)) return _meshCache.get(ck);
+  const P = ROVER_MESH[name], dec = b64 => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
+  const q = new Int16Array(dec(P.v)), tri = new Uint16Array(dec(P.i)), n = tri.length, pos = new Float32Array(n * 3);
+  for (let t = 0; t < n; t += 3) for (let k = 0; k < 3; k++) {
+    const vi = tri[t + (mirror ? 2 - k : k)] * 3; let x = q[vi] / 100; const y = q[vi + 1] / 100, z = q[vi + 2] / 100;
+    if (mirror) x = 90 - x;                          // left ↔ right copies are mirror images about x = 45 mm
+    const w = map(x, y, z); pos.set(w, (t + k) * 3);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.computeVertexNormals();
+  _meshCache.set(ck, g); return g;
+}
 const box = (w, h, d, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.castShadow = true; o.receiveShadow = true; return o; };
 const slipColor = s => { s = Math.max(0, Math.min(1, s)); return s < 0.15 ? new THREE.Color(0x58d27a) : s < 0.45 ? new THREE.Color(0xffcc55) : new THREE.Color(0xff5a48); };
 
@@ -504,32 +557,44 @@ function build3D(S) {
   pPos.fill(-10); pLife.fill(0); pGeo.attributes.position.needsUpdate = true; { const dc = new THREE.Color(sd.col), hsl = {}; dc.getHSL(hsl); pMat.color.setHSL(hsl.h, Math.min(1, hsl.s * 1.1), hsl.l > 0.45 ? hsl.l * 0.55 : Math.min(0.9, hsl.l * 1.7)); }
   // rover
   const add = (body, obj) => { roverG.add(obj); links.push([body, obj]); };
-  const chassis = new THREE.Group();
-  chassis.add(box(0.16, 0.04, 0.09, M.white));
-  const foil = box(0.162, 0.008, 0.092, M.gold); foil.position.y = -0.022; chassis.add(foil);
-  const deck = box(0.13, 0.004, 0.075, M.panel); deck.position.set(-0.008, 0.022, 0); chassis.add(deck);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.07, 12), M.ti); mast.position.set(0.055, 0.057, 0.025); mast.castShadow = true; chassis.add(mast);
-  const head = box(0.022, 0.014, 0.034, M.white); head.position.set(0.058, 0.096, 0.025); chassis.add(head);
-  for (const z of [0.016, 0.034]) { const e = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.006, 16), M.dark); e.rotation.z = Math.PI / 2; e.position.set(0.07, 0.096, z); chassis.add(e); }
-  const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.004, 0.006, 24), M.white); dish.position.set(-0.04, 0.034, -0.022); dish.rotation.z = 0.5; dish.castShadow = true; chassis.add(dish);
-  const nose = box(0.004, 0.02, 0.05, M.mars); nose.position.set(0.081, 0, 0); chassis.add(nose);
-  add(S.body, chassis);
+  // Papaya Pathfinder Mini, real CAD parts (STL from github.com/tronxi/papaya-pathfinder, Apache-2.0).
+  // CAD frame: mm, x across (left side x > 45), y fore-aft (front = −y), z up, wheel axles at z = 0, middle axle at y = 34,5.
+  const sc = P.r / 0.027, y0 = 0.002;
+  const toW = (x, y, z) => [-(y - 34.5) / 1000 * sc, z / 1000 * sc + P.r + y0, -(x - 45) / 1000 * sc];
+  const attach = (body, geo, mat) => { const t = body.translation(), g = new THREE.Group(), m = new THREE.Mesh(geo, mat);
+    m.position.set(-t.x, -t.y, -t.z); m.castShadow = true; m.receiveShadow = true; g.add(m); add(body, g); return m; };
+  const part = (name, mirror) => cadGeo(name, mirror, toW, sc);
+  attach(S.body, part('body'), M.print);
+  // electronics inside the open body (visual only): 2S LiPo, ESP32-CAM on the front wall, DC-DC boards
+  { const t = S.body.translation(), g = new THREE.Group();
+    const put = (o, x, y, z) => { const w = toW(x, y, z); o.position.set(w[0] - t.x, w[1] - t.y, w[2] - t.z); g.add(o); return o; };
+    put(box(0.066 * sc, 0.016 * sc, 0.034 * sc, M.lipo), 45, 20, 42);
+    put(box(0.004 * sc, 0.040 * sc, 0.027 * sc, M.pcb), 45, -27, 50);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.004 * sc, 0.004 * sc, 0.006 * sc, 16), M.dark); lens.rotation.z = Math.PI / 2; put(lens, 45, -31, 56);
+    put(box(0.003 * sc, 0.018 * sc, 0.022 * sc, M.pcb2), 22, 45, 45); put(box(0.003 * sc, 0.018 * sc, 0.022 * sc, M.pcb2), 68, 45, 45);
+    add(S.body, g); }
+  // differential: bar on top of the body and the two links to the rocker levers (shown fixed to the body)
+  attach(S.body, part('differential_bar'), M.print2);
+  attach(S.body, part('differencial_link'), M.print2); attach(S.body, part('differencial_link', true), M.print2);
   for (const A of S.arms) {
-    const a = P.base, seg = (x1, y1, x2, y2) => { const L = Math.hypot(x2 - x1, y2 - y1), b = box(L, 0.006, 0.006, M.ti); b.position.set((x1 + x2) / 2, (y1 + y2) / 2, 0); b.rotation.z = Math.atan2(y2 - y1, x2 - x1); return b; };
-    const rk = new THREE.Group(); rk.add(seg(0, 0, a - A.rp.x, P.r - A.rp.y), seg(0, 0, A.bp.x - A.rp.x, A.bp.y - A.rp.y), seg(0, 0, S.lev, 0)); add(A.rk, rk);
-    const bg = new THREE.Group(); bg.add(seg(0, 0, -A.bp.x, P.r - A.bp.y), seg(0, 0, -a - A.bp.x, P.r - A.bp.y)); add(A.bg, bg);
+    const mir = A.side > 0;                          // side −1 ↔ CAD left parts, side +1 ↔ mirrored copies
+    attach(A.rk, part('arm_left', mir), M.print);
+    attach(A.bg, part('pivot_left', mir), M.print);
   }
-  add(S.bar, box(0.008, 0.006, P.track, M.dark));
-  for (const rod of S.rods) add(rod, box(0.004, S.rodL, 0.004, M.ti));
-  for (const w of S.wheels) {
-    const g = new THREE.Group();
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(P.r, P.r, P.wheelW, 32), M.wheel); tire.rotation.x = Math.PI / 2; tire.castShadow = true; g.add(tire);
-    for (let i = 0; i < 14; i++) { const t = box(0.003, 0.002, P.wheelW * 1.02, M.tread); const a = i / 14 * Math.PI * 2; t.position.set(Math.cos(a) * P.r, Math.sin(a) * P.r, 0); t.rotation.z = a + Math.PI / 2; g.add(t); }
-    const hm = new THREE.MeshStandardMaterial({ color: 0x58d27a, emissive: 0x58d27a, emissiveIntensity: 0.6, roughness: 0.4 }); wheelMats.push(hm);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(P.r * 0.45, P.r * 0.45, P.wheelW * 1.06, 6), hm); hub.rotation.x = Math.PI / 2; g.add(hub);
-    g.add(box(P.r * 1.4, P.r * 0.18, P.wheelW * 1.1, M.mars));
+  // hide the abstract physics links of the differential (the CAD links above show the real mechanism)
+  const tireG = cadGeo('tire', false, (x, y, z) => [(x + 140) / 1000 * sc, (y - 100) / 1000 * sc, (z - 12.5) / 1000 * sc], sc);
+  const rimG = cadGeo('rim', false, (x, y, z) => [x / 1000 * sc, y / 1000 * sc, (z - 12.5) / 1000 * sc], sc);
+  const motG = new THREE.CylinderGeometry(0.006 * sc, 0.006 * sc, 0.024 * sc, 14); motG.rotateX(Math.PI / 2);
+  S.wheels.forEach((w, i) => {
+    const g = new THREE.Group(), side = S.arms[i < 3 ? 0 : 1].side;
+    const tire = new THREE.Mesh(tireG, M.tpu); tire.castShadow = true; g.add(tire);
+    const hm = new THREE.MeshStandardMaterial({ color: 0x58d27a, emissive: 0x58d27a, emissiveIntensity: 0.55, roughness: 0.5 }); wheelMats.push(hm);
+    const rim = new THREE.Mesh(rimG, hm); g.add(rim);                       // rim colour = slip of this wheel
     add(w.b, g);
-  }
+    // N20 gear motor in its socket (rides with the arm, not with the spinning wheel)
+    const parent = w.parent, pt = parent.translation(), t = w.b.translation(), mg = new THREE.Group(), mot = new THREE.Mesh(motG, M.gold);
+    mot.position.set(t.x - pt.x, t.y - pt.y, t.z - pt.z - side * (0.012 + P.wheelW / 2 + 0.002) * 1); mot.castShadow = true; mg.add(mot); add(parent, mg);
+  });
   // force arrows
   arrows = { N: [], F: [], W: null, g: new THREE.Group() };
   const arr = c => { const a = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(), 0.05, c, 0.012, 0.007); a.line.material.depthTest = false; a.cone.material.depthTest = false; a.renderOrder = 10; arrows.g.add(a); return a; };
@@ -555,7 +620,7 @@ function sync3D(dtw) {
     const t = w.b.translation(), soilK = P.trap && t.x >= P.trap.x1 && t.x <= P.trap.x2 ? trapSurf : (SOILS[surf] ? surf : PLANETS[planet].def), sd = SOILS[soilK];
     // ruts: soft soil always (darker = deeper), hard floor only when skidding
     if (VIS.ruts && w.touch && !w.rock && t.y < P.r + 0.003) {
-      const soft = sd.z1 > 0, skid = !soft && s > 0.3;
+      const soft = !!sd.bk || sd.z1 > 0, skid = !soft && s > 0.3;
       if (soft || skid) {
         const l = lastRut[i];
         if (!l || Math.abs(t.x - l.x) > 0.006 || (s > 0.5 && sim.t - l.t > 0.25)) { addRut(t.x - 0.003, t.z, l ? Math.max(0.006, Math.min(0.02, Math.abs(t.x - l.x) + 0.002)) : 0.008, P.wheelW * (soft ? 1 : 0.7), w.z, skid, sd.col); lastRut[i] = { x: t.x, t: sim.t }; }
@@ -636,7 +701,7 @@ function resetSim(keepRunning = false) {
   setStatus('', running ? 'Движение' : 'На старте');
   $('clock').textContent = clockText(0); drawCharts(); updateHud(sim.tel);
   const sn = SOILS[surf] ? SOILS[surf].n.toLowerCase() : 'свой грунт';
-  log(`Новый заезд: ${PLANETS[planet].n}, θ = ${f(V.angle, 1)}°, ${sn} (μ = ${f(V.mu)}), m = ${f(V.mass)} кг${sim.P.trap ? ', ловушка на ' + f(V.trapX, 2) + ' м' : ''}`);
+  log(`Новый заезд: ${PLANETS[planet].n}, θ = ${f(V.angle, 1)}°, ${sn} (${V.bkOn ? 'Беккер–Вонг, φ = ' + f(V.bkphi, 0) + '°, c = ' + f(V.bkcoh) + ' кПа' : 'μ = ' + f(V.mu)}), m = ${f(V.mass)} кг${sim.P.trap ? ', ловушка на ' + f(V.trapX, 2) + ' м' : ''}`);
 }
 $('bStart').addEventListener('click', () => {
   if (finished) resetSim(false);
@@ -673,7 +738,7 @@ function updateHud(T) {
   $('hZ').firstChild.nodeValue = f(T.z * 1000, 1); $('hZw').className = 'sm' + (T.z > 0.005 ? ' red' : T.z > 0.002 ? ' hot' : '');
   $('hC').firstChild.nodeValue = f(T.c, 2);
   $('hB').firstChild.nodeValue = f(Math.max(0, 100 - sim.Q / (V.cap * 3.6) * 100), 1);
-  const th = sim.th, so = soilAt(P, sim.body.translation().x), need = P.mass * P.g * (Math.sin(th) + T.c * Math.cos(th)), Ff = so.mu * P.mass * P.g * Math.cos(th), Fm = 6 * P.tauS * P.duty / P.r;
+  const th = sim.th, so = soilAt(P, sim.body.translation().x), need = P.mass * P.g * (Math.sin(th) + T.c * Math.cos(th)), Ff = so.bk ? sim.wheels.reduce((t, w) => t + (w.touch ? bkH0(so.bk, w.Nf, w.z, P.r, P.wheelW, P.lug || 0) * bkSlipF(so.bk, 1, w.z, P.r) : 0), 0) : so.mu * P.mass * P.g * Math.cos(th), Fm = 6 * P.tauS * P.duty / P.r;
   const avail = Math.min(Ff, Fm), top = Math.max(need, Ff) * 1.15;
   $('gN').textContent = f(need) + ' Н'; $('gF').textContent = f(Ff) + ' Н'; $('gM').textContent = f(Fm) + ' Н';
   const r = (avail - need) / need; $('gR').textContent = (r >= 0 ? '+' : '') + f(r * 100, 0) + ' %'; $('gR').style.color = r >= 0 ? 'var(--ok)' : 'var(--bad)';
@@ -722,26 +787,48 @@ function drawCharts() {
 function updateTheory() {
   const P = physP(), th = P.angle * Math.PI / 180, m = P.mass, g = P.g, Th = THEORY(P), s = P.soil;
   const N = m * g * Math.cos(th) / 6, z = Th.z, al = Math.acos(Math.max(-1, 1 - z / P.r)) * 180 / Math.PI;
-  const need = m * g * (Math.sin(th) + Th.c * Math.cos(th)), Ff = s.mu * m * g * Math.cos(th), Fm = 6 * P.tauS * P.duty / P.r;
-  const rows = [
-    ['Вес ровера', `<em>P</em> = <em>m·g</em>`, `${f(m * g)} Н`],
-    ['Нагрузка на одно колесо', `<em>N</em> = <em>m·g·</em>cos <em>θ</em> / 6`, `${f(N, 3)} Н`],
-    ['Погружение колеса', `<em>z</em> = <em>z</em><sub>1</sub>·<em>N</em>`, `${f(z * 1000, 2)} мм`],
-    ['Угол входа в грунт', `cos <em>α</em> = 1 − <em>z/r</em>`, `${f(al, 1)}°`],
-    ['Сопротивление качению', `<em>c</em> = <em>c</em><sub>0</sub> + tg(<em>α</em>/2)`, `${f(Th.c, 3)}`],
-    ['Нужная сила тяги', `<em>m·g·</em>(sin <em>θ</em> + <em>c</em> cos <em>θ</em>)`, `${f(need)} Н`],
-    ['Предел сцепления', `<em>μ·m·g·</em>cos <em>θ</em>`, `${f(Ff)} Н`],
-    ['Предел моторов', `6<em>·d·τ</em><sub>s</sub><em>/r</em>`, `${f(Fm)} Н`],
-    ['Тяга при буксовании <em>s</em>', `<em>F</em> = <em>μN</em>(1 − e<sup>−<em>s/s</em>₀</sup>)`, `s₀ = ${f(s.s0)}`],
-    ['Предельный угол по сцеплению', `tg <em>θ</em> = <em>μ − c</em>`, `${f(Th.traction, 1)}°`, 1],
-    ['Предельный угол по моторам', `sin <em>θ</em> + <em>c</em> cos <em>θ</em> = 6<em>dτ</em><sub>s</sub>/(<em>rmg</em>)`, Th.torque >= 90 ? 'нет предела' : `${f(Th.torque, 1)}°`, 1],
-  ];
+  const Fm = 6 * P.tauS * P.duty / P.r;
+  let rows;
+  if (Th.bk) {
+    const bk = s.bk, need = m * g * Math.sin(th) + 6 * Th.Rc;
+    rows = [
+      ['Модель грунта', 'Беккер–Вонг + Яноши–Ханамото', 'как в Chrono SCM'],
+      ['Нагрузка на одно колесо', `<em>W</em> = <em>m·g·</em>cos <em>θ</em> / 6`, `${f(N, 3)} Н`],
+      ['Жёсткость грунта', `<em>k</em> = <em>k<sub>c</sub>/b</em> + <em>k<sub>φ</sub></em>`, `${f(Th.kEff / 1e6, 2)} МН/м^(n+2)`],
+      ['Погружение колеса', `<em>z</em> = [3<em>W</em> / ((3−<em>n</em>)·<em>k·b·</em>√<em>D</em>)]<sup>2/(2n+1)</sup>`, `${f(z * 1000, 2)} мм`],
+      ['Длина пятна контакта', `<em>ℓ</em> = <em>r·</em>arccos(1 − <em>z/r</em>)`, `${f(Th.l * 1000, 1)} мм`],
+      ['Сопротивление смятию грунта', `<em>R<sub>c</sub></em> = <em>b·k·z</em><sup>n+1</sup>/(<em>n</em>+1)`, `${f(Th.Rc * 1000, 1)} мН (c = ${f(Th.c, 3)})`],
+      ['Предельная тяга колеса', `<em>H</em><sub>0</sub> = <em>A·c</em>(1+2h/b) + <em>W·</em>tg <em>φ</em>·(1+0,64(h/b)arctg(b/h))`, `${f(Th.H0, 3)} Н`],
+      ['Тяга при буксовании <em>s</em>', `<em>H</em> = <em>H</em><sub>0</sub>[1 − <em>K/(sℓ)</em>·(1 − e<sup>−sℓ/K</sup>)]`, `K = ${f(Th.Keff * 1000, 2)} мм; при s = 30 %: H/W = ${f(Th.mu30, 2)}`],
+      ['Нужная сила тяги', `<em>m·g·</em>sin <em>θ</em> + 6<em>R<sub>c</sub></em>`, `${f(need)} Н`],
+      ['Предел моторов', `6<em>·d·τ</em><sub>s</sub><em>/r</em>`, `${f(Fm)} Н`],
+      ['Предельный угол при буксовании 30 %', `6(<em>H</em>(0,3) − <em>R<sub>c</sub></em>) = <em>m·g·</em>sin <em>θ</em>`, `${f(Th.traction30, 1)}°`, 1],
+      ['Предельный угол при полном буксовании', `6(<em>H</em>(1) − <em>R<sub>c</sub></em>) = <em>m·g·</em>sin <em>θ</em>`, `${f(Th.tractionFull, 1)}°`, 1],
+      ['Предельный угол по моторам', `6<em>dτ</em><sub>s</sub>/<em>r</em> = <em>m·g·</em>sin <em>θ</em> + 6<em>R<sub>c</sub></em>`, Th.torque >= 90 ? 'нет предела' : `${f(Th.torque, 1)}°`, 1],
+    ];
+  } else {
+    const need = m * g * (Math.sin(th) + Th.c * Math.cos(th)), Ff = s.mu * m * g * Math.cos(th);
+    rows = [
+      ['Модель грунта', 'Кулон: трение + сопротивление качению', 'твёрдая поверхность'],
+      ['Вес ровера', `<em>P</em> = <em>m·g</em>`, `${f(m * g)} Н`],
+      ['Нагрузка на одно колесо', `<em>N</em> = <em>m·g·</em>cos <em>θ</em> / 6`, `${f(N, 3)} Н`],
+      ['Погружение колеса', `<em>z</em> = <em>z</em><sub>1</sub>·<em>N</em>`, `${f(z * 1000, 2)} мм`],
+      ['Угол входа в грунт', `cos <em>α</em> = 1 − <em>z/r</em>`, `${f(al, 1)}°`],
+      ['Сопротивление качению', `<em>c</em> = <em>c</em><sub>0</sub> + tg(<em>α</em>/2)`, `${f(Th.c, 3)}`],
+      ['Нужная сила тяги', `<em>m·g·</em>(sin <em>θ</em> + <em>c</em> cos <em>θ</em>)`, `${f(need)} Н`],
+      ['Предел сцепления', `<em>μ·m·g·</em>cos <em>θ</em>`, `${f(Ff)} Н`],
+      ['Предел моторов', `6<em>·d·τ</em><sub>s</sub><em>/r</em>`, `${f(Fm)} Н`],
+      ['Тяга при буксовании <em>s</em>', `<em>F</em> = <em>μN</em>(1 − e<sup>−<em>s/s</em>₀</sup>)`, `s₀ = ${f(s.s0)}`],
+      ['Предельный угол по сцеплению', `tg <em>θ</em> = <em>μ − c</em>`, `${f(Th.traction, 1)}°`, 1],
+      ['Предельный угол по моторам', `sin <em>θ</em> + <em>c</em> cos <em>θ</em> = 6<em>dτ</em><sub>s</sub>/(<em>rmg</em>)`, Th.torque >= 90 ? 'нет предела' : `${f(Th.torque, 1)}°`, 1],
+    ];
+  }
   $('eq').innerHTML = rows.map(([n, e, v, res]) => `<div class="${res ? 'res' : ''}"><span>${n}<br><span style="color:var(--dim);font-size:14px">${e}</span></span><b>${v}</b></div>`).join('');
 }
 function updatePlanetCard() {
   const p = PLANETS[planet], P = physP(), Th = THEORY(P), sd = SOILS[surf];
   $('plT').textContent = 'Планета: ' + p.n;
-  const rows = [['g', f(V.g) + ' м/с²'], ['Вес ровера m·g', f(V.mass * V.g) + ' Н'], ...p.info, ['Грунт', sd ? sd.n : 'свой'], ['Предел по сцеплению', f(Th.traction, 1) + '°'], ['Предел по моторам', Th.torque >= 90 ? 'нет' : f(Th.torque, 1) + '°']];
+  const rows = [['g', f(V.g) + ' м/с²'], ['Вес ровера m·g', f(V.mass * V.g) + ' Н'], ...p.info, ['Грунт', sd ? sd.n : 'свой'], [Th.bk ? 'Предел по сцеплению (s = 30 % / 100 %)' : 'Предел по сцеплению', Th.bk ? f(Th.traction30, 1) + '° / ' + f(Th.tractionFull, 1) + '°' : f(Th.traction, 1) + '°'], ['Предел по моторам', Th.torque >= 90 ? 'нет' : f(Th.torque, 1) + '°']];
   $('plD').innerHTML = rows.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');
   $('plS').textContent = (sd ? sd.src + ' ' : '') + 'Меньше g → меньше вес и нагрузка на колесо: колесо меньше погружается, но и сила трения μN меньше. Угол по сцеплению tg θ = μ − c от g почти не зависит, а запас моторов растёт.';
 }
@@ -789,7 +876,7 @@ $('sRun').addEventListener('click', async () => {
   series = { mode, rows, planet: PLANETS[planet].n, soil: SOILS[surf] ? SOILS[surf].n : 'свой грунт' }; drawSeries(); tableSeries();
   const s = SER[mode];
   if (mode === 'angle') { const okA = rows.filter(r => r.ok).map(r => r.x); const lim = okA.length ? Math.max(...okA) : NaN;
-    $('sSum').innerHTML = `${esc(series.planet)}, ${esc(series.soil)}: модель поднялась максимум на <b>${f(lim, 1)}°</b> (шаг ${f(st, 1)}°). Теория без самозакапывания: <b>${f(rows[0].th.traction, 1)}°</b>. ${rows.length} заездов за ${f((performance.now() - t0) / 1000, 1)} с.`; }
+    $('sSum').innerHTML = `${esc(series.planet)}, ${esc(series.soil)}: модель поднялась максимум на <b>${f(lim, 1)}°</b> (шаг ${f(st, 1)}°). Теория (без самозакапывания; для Беккера — при буксовании 30 %): <b>${f(rows[0].th.traction, 1)}°</b>. ${rows.length} заездов за ${f((performance.now() - t0) / 1000, 1)} с.`; }
   else $('sSum').innerHTML = `Готово: предельный угол найден для ${rows.length} значений «${s[0]}» (точность 0,5°). Точки — модель, линия — теория.`;
   $('sRun').disabled = false; $('sCopy').disabled = false;
 });
