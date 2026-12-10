@@ -771,7 +771,9 @@ $('bStart').addEventListener('click', () => {
 $('bReset').addEventListener('click', () => resetSim(false));
 
 function finish(cls, title, sub) {
-  finished = true; running = false; $('bStart').textContent = '▶ Заново';
+  // the run is judged, but physics goes on for 2.5 s with the motors off, so the rover settles
+  // on the ground instead of freezing mid-bump
+  finished = true; coastT = sim ? sim.t + 2.5 : 0; $('bStart').textContent = '▶ Заново';
   setStatus(cls, title); banner(title, sub, 4200); log(title + (sub ? ': ' + sub : ''), cls);
 }
 function judge(T) {
@@ -896,7 +898,7 @@ function updatePlanetCard() {
 }
 
 // ======================= MAIN LOOP =======================
-let lastT = performance.now(), uiT = 0, simRate = 1, frameMs = 16, slowF = 0, quality = 2;
+let coastT = 0, lastT = performance.now(), uiT = 0, simRate = 1, frameMs = 16, slowF = 0, quality = 2;
 // physics gets at most PHYS_MS of every frame; if the computer cannot keep up, model time runs slower
 // than wall time (shown next to the clock) instead of the page freezing
 const PHYS_MS = 12;
@@ -905,10 +907,12 @@ function frame(now) {
   frameMs += (dtw * 1000 - frameMs) * 0.05;
   if (sim && running) {
     acc += dtw * V.speed; let n = 0; const P = sim.P, t0 = performance.now();
-    while (acc >= P.dt && running) { stepSim(sim, sim.t >= P.settle); acc -= P.dt; n++; simDt += P.dt; judge(sim.tel); if (performance.now() - t0 > PHYS_MS) break; }
+    while (acc >= P.dt && running) { stepSim(sim, sim.t >= P.settle && !finished); acc -= P.dt; n++; simDt += P.dt; judge(sim.tel);
+      if (finished && sim.t >= coastT) { running = false; break; }
+      if (performance.now() - t0 > PHYS_MS) break; }
     if (acc > 4 * P.dt) acc = 0;                      // behind: drop the backlog (slow motion) rather than snowball
     if (dtw > 0) simRate += (Math.min(1.5, simDt / (dtw * V.speed)) - simRate) * 0.05;
-    if (sim.x0 !== null && (!hist.length || sim.t - P.settle - hist[hist.length - 1][0] > 0.05)) hist.push([sim.t - P.settle, sim.tel.v, sim.tel.slip, sim.tel.I, sim.tel.z]);
+    if (!finished && sim.x0 !== null && (!hist.length || sim.t - P.settle - hist[hist.length - 1][0] > 0.05)) hist.push([sim.t - P.settle, sim.tel.v, sim.tel.slip, sim.tel.I, sim.tel.z]);
     $('clock').textContent = clockText(sim.t - P.settle) + (simRate < 0.9 ? ` · замедлено ×${f(simRate, 1)}` : '');
   }
   // adaptive render quality: a slow computer gets a lower pixel ratio, then smaller shadows
