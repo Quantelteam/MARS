@@ -341,6 +341,7 @@ const DEF = [
     ['seed', 'Случайная раскладка (seed)', '', 1, 99, 1, 67],
   ]],
   ['Физика и время', [
+    ['breakN', 'Прочность подвески: нагрузка, при которой колесо отламывается (0 — не ломается)', 'Н', 0, 50, 1, 10, 'допущение: прочность деталей Papaya не измерена; при обычной езде нагрузка ≤ 4 Н даже при g = 24. Подвеска упирается в упоры: рокер ±34°, тележка ±40°'],
     ['eng', 'Движок: 0 — Rapier (быстрый), 1 — cannon-es (для сравнения)', '', 0, 1, 1, 0, 'cannon-es на неровном грунте в ~9 раз медленнее: симуляция пойдёт медленнее реального времени'],
     ['hz', 'Частота расчёта (шагов в секунду)', 'Гц', 120, 960, 60, 240, 'больше — точнее, но медленнее'],
     ['iters', 'Итерации решателя', '', 2, 32, 1, 8],
@@ -351,8 +352,8 @@ const LIVE = new Set(['duty', 'speed']);
 const SOILKEYS = ['mu', 'c0', 'z1mm', 'kss', 's0', 'bkOn', 'bkc', 'bkp', 'bkn', 'bkcoh', 'bkphi', 'bkK', 'bkks'];
 const V = {}; DEF.forEach(([, a]) => a.forEach(p => V[p[0]] = p[6]));
 let planet = 'earth', surf = 'carpet', trapSurf = 'none';
-try { const s = JSON.parse(localStorage.getItem('roverSim7') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
-const save = () => { try { localStorage.setItem('roverSim7', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('roverSim8') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
+const save = () => { try { localStorage.setItem('roverSim8', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
 const bkSI = (b, kScale) => ({ kc: b.kc * 1e3, kp: b.kp * 1e3, n: b.n, c: b.c * 1e3, phi: b.phi, K: b.K / 1000, ks: b.ks, kScale });
 const kScaleOf = v => v.bkSim ? (v.rmm / 1000) / 0.25 : 1;
 const soilOf = (k, v = V) => ({ mu: SOILS[k].mu, c0: SOILS[k].c0, z1: SOILS[k].z1 / 1000, k: SOILS[k].k, s0: SOILS[k].s0, bk: SOILS[k].bk ? bkSI(SOILS[k].bk, kScaleOf(v)) : null });
@@ -367,7 +368,7 @@ function physP(over = {}) {
     base: (v.baseFmm + v.baseRmm) / 2000, baseF: v.baseFmm / 1000, baseR: v.baseRmm / 1000, rockX: (v.baseFmm / 1000) * 0.244,   // CAD: rocker pivot y = 15, middle axle y = 34,5 mm
     pivH: 0.040 * v.rmm / 27, bogH: 0.040 * v.rmm / 27, lug: v.lugmm / 1000,
     track: v.trackmm / 1000, wheelW: v.wmm / 1000, tauS: v.tauS, rpm: v.rpm,
-    Is: v.Is, I0: v.I0, Iel: v.Iel, U: v.U, bat: !!v.bat, Rint: v.Rint, soc0: v.soc / 100, cap: v.cap, duty: v.duty / 100, Ig: v.Ig * 1e-4, acc: v.acc, settle: 0.5,
+    breakN: v.breakN, Is: v.Is, I0: v.I0, Iel: v.Iel, U: v.U, bat: !!v.bat, Rint: v.Rint, soc0: v.soc / 100, cap: v.cap, duty: v.duty / 100, Ig: v.Ig * 1e-4, acc: v.acc, settle: 0.5,
     rough: v.roughmm / 1000, ripple: v.ripmm / 1000, engine: v.eng ? 'cannon' : 'rapier',
     rocks: v.rocks, rockH: v.rockH / 1000, rockGap: v.rockGap / 1000, seed: v.seed, goal: v.goal };
 }
@@ -778,6 +779,9 @@ function judge(T) {
   const tt = sim.t - P.settle;
   if (P.trap && !trapLogged && sim.body.translation().x + P.base > P.trap.x1) { trapLogged = true; log('Передние колёса въехали на участок: ' + SOILS[trapSurf].n.toLowerCase(), 'warn'); }
   if (T.x >= P.goal) return finish('ok', 'Цель достигнута', `${f(P.goal, 1)} м за ${f(tt, 1)} с · ${f(sim.Eel / T.x, 1)} Дж/м`);
+  if (sim.broken && sim.broken.length) { const b = sim.broken[0];   // let the broken wheel fall off for 1.5 s, then stop
+    if (!sim.brokeLogged) { sim.brokeLogged = true; setStatus('bad', 'Поломка'); log(`Отломилось колесо ${b.name}: нагрузка ${f(b.N, 1)} Н больше прочности ${f(P.breakN, 0)} Н`, 'bad'); }
+    if (sim.t - b.t > 1.5) return finish('bad', 'Сломалась подвеска', `отломилось колесо ${b.name}: нагрузка ${f(b.N, 1)} Н > прочности ${f(P.breakN, 0)} Н`); return; }
   if (Math.abs(T.pitch) > 55 || Math.abs(T.roll) > 55) return finish('bad', 'Опрокидывание', `тангаж ${f(T.pitch, 0)}°, крен ${f(T.roll, 0)}°`);
   if (T.x < -0.08) return finish('bad', 'Сползает вниз', 'силы трения не хватает, чтобы удержаться');
   if (!slipWarned && T.slip > 0.25 && T.slip < 0.6 && tt > 1) { slipWarned = true; log(`Буксование выросло до ${f(T.slip * 100, 0)} %: колёса тянут почти на пределе`, 'warn'); }

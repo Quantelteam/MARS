@@ -182,8 +182,8 @@ function createSim(R, P) {
     const col = world.createCollider((P.wheelShape === 'cyl' ? R.ColliderDesc.cylinder(ww / 2, r) : R.ColliderDesc.roundCylinder(ww / 2 - WBR, r - WBR, WBR)).setRotation(qWheel).setMass(mW)
       .setFriction(1).setFrictionCombineRule(MUL).setCollisionGroups(ROVER), w);
     const jd = R.JointData.revolute({ x: x - pPos.x, y: y - pPos.y, z: z - pPos.z }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-    world.createImpulseJoint(jd, parent, w, true);
-    wheels.push({ b: w, col, parent, side: z < 0 ? -1 : 1, name: names[wheels.length], N: 0, Nf: 0, F: 0, Ff: 0, sf: 0, fac: 1, z: 0, s: 0, vx: 0, wr: 0, tau: 0, rock: false, c: 0, touch: false });
+    const jh = world.createImpulseJoint(jd, parent, w, true);
+    wheels.push({ joint: jh, broken: false, b: w, col, parent, side: z < 0 ? -1 : 1, name: names[wheels.length], N: 0, Nf: 0, F: 0, Ff: 0, sf: 0, fac: 1, z: 0, s: 0, vx: 0, wr: 0, tau: 0, rock: false, c: 0, touch: false });
   }
   for (const side of [-1, 1]) {
     const z = side * tr;
@@ -191,13 +191,13 @@ function createSim(R, P) {
     const rk = dyn(rp.x, rp.y, rp.z);
     world.createCollider(R.ColliderDesc.cuboid(0.04, 0.005, 0.004).setMass(mRock).setCollisionGroups(0x00040000), rk);
     const jr = R.JointData.revolute({ x: rp.x - bX, y: rp.y - (pivY + 0.01), z }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-    jr.limitsEnabled = true; jr.limits = [-0.6, 0.6];
+    jr.limitsEnabled = true; jr.limits = [-(P.rkLim || 0.6), P.rkLim || 0.6];
     world.createImpulseJoint(jr, body, rk, true);
     const bp = { x: -aR / 2, y: bogY, z };
     const bg = dyn(bp.x, bp.y, bp.z);
     world.createCollider(R.ColliderDesc.cuboid(0.035, 0.004, 0.004).setMass(mBog).setCollisionGroups(0x00040000), bg);
     const jb = R.JointData.revolute({ x: bp.x - rp.x, y: bp.y - rp.y, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-    jb.limitsEnabled = true; jb.limits = [-0.7, 0.7];
+    jb.limitsEnabled = true; jb.limits = [-(P.bgLim || 0.7), P.bgLim || 0.7];
     world.createImpulseJoint(jb, rk, bg, true);
     wheelAt(rk, rp, aF, r, z);
     wheelAt(bg, bp, 0, r, z);
@@ -223,7 +223,10 @@ function createSim(R, P) {
   // joint repair list (parent, child, child's anchor in the parent frame): after every step any stretch above 1 mm is pulled back
   const jointList = [];
   { const link = (pa, ch) => { const a = pa.translation(), b = ch.translation(); jointList.push({ p: pa, c: ch, o: { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z } }); };
-    for (const A of arms) link(body, A.rk); for (const A of arms) link(A.rk, A.bg); for (const w of wheels) link(w.parent, w.b); }
+    for (const A of arms) link(body, A.rk); for (const A of arms) link(A.rk, A.bg); for (const w of wheels) link(w.parent, w.b);
+    // hard mechanical stops: the rocker turns at most ±rkLim, the bogie ±bgLim relative to its parent
+    for (let i = 0; i < arms.length; i++) { jointList[i].lim = P.rkLim || 0.6; jointList[arms.length + i].lim = P.bgLim || 0.7; }
+    for (const w of wheels) w.jl = jointList.find(j => j.c === w.b); }
   const eq = new R.EventQueue(true), wheelByHandle = new Map();
   for (const w of wheels) { w.col.setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS); w.col.setContactForceEventThreshold(0); wheelByHandle.set(w.col.handle, w); }
   const S = { engine: 'rapier', jointList, world, eq, wheelByHandle, body, wheels, arms, rocks, rockH, bar, rods, rodL, lev, P, th, terr, t: 0, x0: null, E: 0, Eel: 0, Q: 0, Erol: 0,
@@ -253,6 +256,19 @@ function createSim(R, P) {
 function repairJoints(S) {
   if (!S.jointList) return;
   for (const j of S.jointList) {
+    if (j.off) continue;
+    if (j.lim) {   // hard stop: Rapier's limits are soft and a hard knock spun the bogie a full turn
+      const qp = j.p.rotation(), qc = j.c.rotation(), a = relAngleZ(qp, qc);
+      if (Math.abs(a) > j.lim) {
+        const h = Math.sign(a) * j.lim / 2, qz = { x: 0, y: 0, z: Math.sin(h), w: Math.cos(h) };
+        j.c.setRotation({ w: qp.w * qz.w - qp.z * qz.z, x: qp.x * qz.w + qp.y * qz.z, y: qp.y * qz.w - qp.x * qz.z, z: qp.w * qz.z + qp.z * qz.w }, true);
+        const wp = j.p.angvel(), wc = j.c.angvel(), rel = wc.z - wp.z;
+        if (rel * a > 0) {   // moving further into the stop: the stop takes the blow (its impulse is used for breakage)
+          j.hit = Math.abs(rel); j.c.setAngvel({ x: wc.x, y: wc.y, z: wp.z }, true);
+        }
+        S.stopHits = (S.stopHits || 0) + 1;
+      }
+    }
     const pt = j.p.translation(), w = quatRotZ(j.p.rotation(), j.o), ct = j.c.translation();
     const ex = pt.x + w.x - ct.x, ey = pt.y + w.y - ct.y, ez = pt.z + w.z - ct.z, d = Math.hypot(ex, ey, ez);
     const TH = S.P.jTol || 0.0007; if (d > TH) { const k = (S.P.jK || 0.9) * (d - TH) / d; j.c.setTranslation({ x: ct.x + ex * k, y: ct.y + ey * k, z: ct.z + ez * k }, true); }
@@ -306,6 +322,7 @@ function stepSim(S, drive = true) {
   }
   S.V = V;
   for (const w of wheels) {
+    if (w.broken) { w.tau = 0; w.N = w.Nf = 0; w.touch = false; continue; }
     const wr = w.wr, ds = dSide(w.side);
     let tau = ts * (ds * V / P.U - wr / w0);
     if (!drive) tau = -Math.min(0.02, 0.4 * P.Ig / P.dt) * wr; // motor off: gearbox holds the wheel (gain kept below the explicit stability limit)
@@ -331,6 +348,15 @@ function stepSim(S, drive = true) {
   const phL = relAngleZ(q, arms[0].rk.rotation()), phR = relAngleZ(q, arms[1].rk.rotation());
   S.stepWorld();                       // engine-specific: Rapier or cannon-es
   repairJoints(S);
+  // breakage: a wheel whose load (averaged over 50 ms) exceeds the part strength breaks off its bogie/rocker
+  if (S.engine === 'rapier' && P.breakN > 0) for (const w of wheels) {
+    if (w.broken) continue;
+    w.Nlp = (w.Nlp || 0) + (w.N - (w.Nlp || 0)) * Math.min(1, P.dt / 0.05);
+    if (S.t > P.settle + 0.2 && w.Nlp > P.breakN) {
+      S.world.removeImpulseJoint(w.joint, true); w.broken = true; if (w.jl) w.jl.off = true;
+      (S.broken = S.broken || []).push({ name: w.name, N: w.Nlp, t: S.t });
+    }
+  }
   S.t += P.dt;
   // contact forces, slip and sinkage of every wheel
   let zs = 0, cs = 0, nt = 0;

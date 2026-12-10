@@ -422,8 +422,8 @@ function createSim(R, P) {
     const col = world.createCollider((P.wheelShape === 'cyl' ? R.ColliderDesc.cylinder(ww / 2, r) : R.ColliderDesc.roundCylinder(ww / 2 - WBR, r - WBR, WBR)).setRotation(qWheel).setMass(mW)
       .setFriction(1).setFrictionCombineRule(MUL).setCollisionGroups(ROVER), w);
     const jd = R.JointData.revolute({ x: x - pPos.x, y: y - pPos.y, z: z - pPos.z }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-    world.createImpulseJoint(jd, parent, w, true);
-    wheels.push({ b: w, col, parent, side: z < 0 ? -1 : 1, name: names[wheels.length], N: 0, Nf: 0, F: 0, Ff: 0, sf: 0, fac: 1, z: 0, s: 0, vx: 0, wr: 0, tau: 0, rock: false, c: 0, touch: false });
+    const jh = world.createImpulseJoint(jd, parent, w, true);
+    wheels.push({ joint: jh, broken: false, b: w, col, parent, side: z < 0 ? -1 : 1, name: names[wheels.length], N: 0, Nf: 0, F: 0, Ff: 0, sf: 0, fac: 1, z: 0, s: 0, vx: 0, wr: 0, tau: 0, rock: false, c: 0, touch: false });
   }
   for (const side of [-1, 1]) {
     const z = side * tr;
@@ -431,13 +431,13 @@ function createSim(R, P) {
     const rk = dyn(rp.x, rp.y, rp.z);
     world.createCollider(R.ColliderDesc.cuboid(0.04, 0.005, 0.004).setMass(mRock).setCollisionGroups(0x00040000), rk);
     const jr = R.JointData.revolute({ x: rp.x - bX, y: rp.y - (pivY + 0.01), z }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-    jr.limitsEnabled = true; jr.limits = [-0.6, 0.6];
+    jr.limitsEnabled = true; jr.limits = [-(P.rkLim || 0.6), P.rkLim || 0.6];
     world.createImpulseJoint(jr, body, rk, true);
     const bp = { x: -aR / 2, y: bogY, z };
     const bg = dyn(bp.x, bp.y, bp.z);
     world.createCollider(R.ColliderDesc.cuboid(0.035, 0.004, 0.004).setMass(mBog).setCollisionGroups(0x00040000), bg);
     const jb = R.JointData.revolute({ x: bp.x - rp.x, y: bp.y - rp.y, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-    jb.limitsEnabled = true; jb.limits = [-0.7, 0.7];
+    jb.limitsEnabled = true; jb.limits = [-(P.bgLim || 0.7), P.bgLim || 0.7];
     world.createImpulseJoint(jb, rk, bg, true);
     wheelAt(rk, rp, aF, r, z);
     wheelAt(bg, bp, 0, r, z);
@@ -463,7 +463,10 @@ function createSim(R, P) {
   // joint repair list (parent, child, child's anchor in the parent frame): after every step any stretch above 1 mm is pulled back
   const jointList = [];
   { const link = (pa, ch) => { const a = pa.translation(), b = ch.translation(); jointList.push({ p: pa, c: ch, o: { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z } }); };
-    for (const A of arms) link(body, A.rk); for (const A of arms) link(A.rk, A.bg); for (const w of wheels) link(w.parent, w.b); }
+    for (const A of arms) link(body, A.rk); for (const A of arms) link(A.rk, A.bg); for (const w of wheels) link(w.parent, w.b);
+    // hard mechanical stops: the rocker turns at most ±rkLim, the bogie ±bgLim relative to its parent
+    for (let i = 0; i < arms.length; i++) { jointList[i].lim = P.rkLim || 0.6; jointList[arms.length + i].lim = P.bgLim || 0.7; }
+    for (const w of wheels) w.jl = jointList.find(j => j.c === w.b); }
   const eq = new R.EventQueue(true), wheelByHandle = new Map();
   for (const w of wheels) { w.col.setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS); w.col.setContactForceEventThreshold(0); wheelByHandle.set(w.col.handle, w); }
   const S = { engine: 'rapier', jointList, world, eq, wheelByHandle, body, wheels, arms, rocks, rockH, bar, rods, rodL, lev, P, th, terr, t: 0, x0: null, E: 0, Eel: 0, Q: 0, Erol: 0,
@@ -493,6 +496,19 @@ function createSim(R, P) {
 function repairJoints(S) {
   if (!S.jointList) return;
   for (const j of S.jointList) {
+    if (j.off) continue;
+    if (j.lim) {   // hard stop: Rapier's limits are soft and a hard knock spun the bogie a full turn
+      const qp = j.p.rotation(), qc = j.c.rotation(), a = relAngleZ(qp, qc);
+      if (Math.abs(a) > j.lim) {
+        const h = Math.sign(a) * j.lim / 2, qz = { x: 0, y: 0, z: Math.sin(h), w: Math.cos(h) };
+        j.c.setRotation({ w: qp.w * qz.w - qp.z * qz.z, x: qp.x * qz.w + qp.y * qz.z, y: qp.y * qz.w - qp.x * qz.z, z: qp.w * qz.z + qp.z * qz.w }, true);
+        const wp = j.p.angvel(), wc = j.c.angvel(), rel = wc.z - wp.z;
+        if (rel * a > 0) {   // moving further into the stop: the stop takes the blow (its impulse is used for breakage)
+          j.hit = Math.abs(rel); j.c.setAngvel({ x: wc.x, y: wc.y, z: wp.z }, true);
+        }
+        S.stopHits = (S.stopHits || 0) + 1;
+      }
+    }
     const pt = j.p.translation(), w = quatRotZ(j.p.rotation(), j.o), ct = j.c.translation();
     const ex = pt.x + w.x - ct.x, ey = pt.y + w.y - ct.y, ez = pt.z + w.z - ct.z, d = Math.hypot(ex, ey, ez);
     const TH = S.P.jTol || 0.0007; if (d > TH) { const k = (S.P.jK || 0.9) * (d - TH) / d; j.c.setTranslation({ x: ct.x + ex * k, y: ct.y + ey * k, z: ct.z + ez * k }, true); }
@@ -546,6 +562,7 @@ function stepSim(S, drive = true) {
   }
   S.V = V;
   for (const w of wheels) {
+    if (w.broken) { w.tau = 0; w.N = w.Nf = 0; w.touch = false; continue; }
     const wr = w.wr, ds = dSide(w.side);
     let tau = ts * (ds * V / P.U - wr / w0);
     if (!drive) tau = -Math.min(0.02, 0.4 * P.Ig / P.dt) * wr; // motor off: gearbox holds the wheel (gain kept below the explicit stability limit)
@@ -571,6 +588,15 @@ function stepSim(S, drive = true) {
   const phL = relAngleZ(q, arms[0].rk.rotation()), phR = relAngleZ(q, arms[1].rk.rotation());
   S.stepWorld();                       // engine-specific: Rapier or cannon-es
   repairJoints(S);
+  // breakage: a wheel whose load (averaged over 50 ms) exceeds the part strength breaks off its bogie/rocker
+  if (S.engine === 'rapier' && P.breakN > 0) for (const w of wheels) {
+    if (w.broken) continue;
+    w.Nlp = (w.Nlp || 0) + (w.N - (w.Nlp || 0)) * Math.min(1, P.dt / 0.05);
+    if (S.t > P.settle + 0.2 && w.Nlp > P.breakN) {
+      S.world.removeImpulseJoint(w.joint, true); w.broken = true; if (w.jl) w.jl.off = true;
+      (S.broken = S.broken || []).push({ name: w.name, N: w.Nlp, t: S.t });
+    }
+  }
   S.t += P.dt;
   // contact forces, slip and sinkage of every wheel
   let zs = 0, cs = 0, nt = 0;
@@ -935,6 +961,7 @@ const DEF = [
     ['seed', 'Случайная раскладка (seed)', '', 1, 99, 1, 67],
   ]],
   ['Физика и время', [
+    ['breakN', 'Прочность подвески: нагрузка, при которой колесо отламывается (0 — не ломается)', 'Н', 0, 50, 1, 10, 'допущение: прочность деталей Papaya не измерена; при обычной езде нагрузка ≤ 4 Н даже при g = 24. Подвеска упирается в упоры: рокер ±34°, тележка ±40°'],
     ['eng', 'Движок: 0 — Rapier (быстрый), 1 — cannon-es (для сравнения)', '', 0, 1, 1, 0, 'cannon-es на неровном грунте в ~9 раз медленнее: симуляция пойдёт медленнее реального времени'],
     ['hz', 'Частота расчёта (шагов в секунду)', 'Гц', 120, 960, 60, 240, 'больше — точнее, но медленнее'],
     ['iters', 'Итерации решателя', '', 2, 32, 1, 8],
@@ -945,8 +972,8 @@ const LIVE = new Set(['duty', 'speed']);
 const SOILKEYS = ['mu', 'c0', 'z1mm', 'kss', 's0', 'bkOn', 'bkc', 'bkp', 'bkn', 'bkcoh', 'bkphi', 'bkK', 'bkks'];
 const V = {}; DEF.forEach(([, a]) => a.forEach(p => V[p[0]] = p[6]));
 let planet = 'earth', surf = 'carpet', trapSurf = 'none';
-try { const s = JSON.parse(localStorage.getItem('roverSim7') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
-const save = () => { try { localStorage.setItem('roverSim7', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('roverSim8') || 'null'); if (s) { Object.assign(V, s.V || {}); planet = PLANETS[s.planet] ? s.planet : planet; surf = s.surf || surf; trapSurf = s.trapSurf || trapSurf; } } catch (e) {}
+const save = () => { try { localStorage.setItem('roverSim8', JSON.stringify({ V, planet, surf, trapSurf })); } catch (e) {} };
 const bkSI = (b, kScale) => ({ kc: b.kc * 1e3, kp: b.kp * 1e3, n: b.n, c: b.c * 1e3, phi: b.phi, K: b.K / 1000, ks: b.ks, kScale });
 const kScaleOf = v => v.bkSim ? (v.rmm / 1000) / 0.25 : 1;
 const soilOf = (k, v = V) => ({ mu: SOILS[k].mu, c0: SOILS[k].c0, z1: SOILS[k].z1 / 1000, k: SOILS[k].k, s0: SOILS[k].s0, bk: SOILS[k].bk ? bkSI(SOILS[k].bk, kScaleOf(v)) : null });
@@ -961,7 +988,7 @@ function physP(over = {}) {
     base: (v.baseFmm + v.baseRmm) / 2000, baseF: v.baseFmm / 1000, baseR: v.baseRmm / 1000, rockX: (v.baseFmm / 1000) * 0.244,   // CAD: rocker pivot y = 15, middle axle y = 34,5 mm
     pivH: 0.040 * v.rmm / 27, bogH: 0.040 * v.rmm / 27, lug: v.lugmm / 1000,
     track: v.trackmm / 1000, wheelW: v.wmm / 1000, tauS: v.tauS, rpm: v.rpm,
-    Is: v.Is, I0: v.I0, Iel: v.Iel, U: v.U, bat: !!v.bat, Rint: v.Rint, soc0: v.soc / 100, cap: v.cap, duty: v.duty / 100, Ig: v.Ig * 1e-4, acc: v.acc, settle: 0.5,
+    breakN: v.breakN, Is: v.Is, I0: v.I0, Iel: v.Iel, U: v.U, bat: !!v.bat, Rint: v.Rint, soc0: v.soc / 100, cap: v.cap, duty: v.duty / 100, Ig: v.Ig * 1e-4, acc: v.acc, settle: 0.5,
     rough: v.roughmm / 1000, ripple: v.ripmm / 1000, engine: v.eng ? 'cannon' : 'rapier',
     rocks: v.rocks, rockH: v.rockH / 1000, rockGap: v.rockGap / 1000, seed: v.seed, goal: v.goal };
 }
@@ -1372,6 +1399,9 @@ function judge(T) {
   const tt = sim.t - P.settle;
   if (P.trap && !trapLogged && sim.body.translation().x + P.base > P.trap.x1) { trapLogged = true; log('Передние колёса въехали на участок: ' + SOILS[trapSurf].n.toLowerCase(), 'warn'); }
   if (T.x >= P.goal) return finish('ok', 'Цель достигнута', `${f(P.goal, 1)} м за ${f(tt, 1)} с · ${f(sim.Eel / T.x, 1)} Дж/м`);
+  if (sim.broken && sim.broken.length) { const b = sim.broken[0];   // let the broken wheel fall off for 1.5 s, then stop
+    if (!sim.brokeLogged) { sim.brokeLogged = true; setStatus('bad', 'Поломка'); log(`Отломилось колесо ${b.name}: нагрузка ${f(b.N, 1)} Н больше прочности ${f(P.breakN, 0)} Н`, 'bad'); }
+    if (sim.t - b.t > 1.5) return finish('bad', 'Сломалась подвеска', `отломилось колесо ${b.name}: нагрузка ${f(b.N, 1)} Н > прочности ${f(P.breakN, 0)} Н`); return; }
   if (Math.abs(T.pitch) > 55 || Math.abs(T.roll) > 55) return finish('bad', 'Опрокидывание', `тангаж ${f(T.pitch, 0)}°, крен ${f(T.roll, 0)}°`);
   if (T.x < -0.08) return finish('bad', 'Сползает вниз', 'силы трения не хватает, чтобы удержаться');
   if (!slipWarned && T.slip > 0.25 && T.slip < 0.6 && tt > 1) { slipWarned = true; log(`Буксование выросло до ${f(T.slip * 100, 0)} %: колёса тянут почти на пределе`, 'warn'); }
